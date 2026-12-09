@@ -6,6 +6,12 @@
     "build": "npm --prefix server run build && npm --prefix client run build",
     "test": "npm --prefix server test"
   },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  },
   "devDependencies": {
     "concurrently": "^9.1.2"
   }
