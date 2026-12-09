@@ -8,7 +8,7 @@
     "server": {
       "root": "server",
       "framework": "express",
-      "entrypoint": "dist/index.js"
+      "entrypoint": "index.js"
     }
   },
   "rewrites": [
