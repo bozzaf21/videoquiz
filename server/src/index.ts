@@ -29,6 +29,28 @@ export function createApp(database: DbClient = defaultDb) {
     }
   });
 
+  app.get('/api/settings', (_req, res) => {
+    res.json({ hasGeminiKey: Boolean(process.env.GEMINI_API_KEY?.trim()) });
+  });
+
+  app.post('/api/settings', (req, res) => {
+    const { geminiApiKey } = (req.body ?? {}) as { geminiApiKey?: string };
+    const clean = typeof geminiApiKey === 'string' ? geminiApiKey.trim() : '';
+    if (clean) {
+      process.env.GEMINI_API_KEY = clean;
+    } else {
+      delete process.env.GEMINI_API_KEY;
+    }
+
+    const settingsPath = process.env.ECHO_SETTINGS_PATH?.trim();
+    if (settingsPath) {
+      fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+      fs.writeFileSync(settingsPath, JSON.stringify({ geminiApiKey: clean }), 'utf8');
+    }
+
+    res.json({ hasGeminiKey: Boolean(clean) });
+  });
+
   app.use('/api', attachUser);
   app.use('/api/videos', createVideosRouter(database));
   app.use('/api/lookup', createLookupRouter(database));
@@ -40,7 +62,7 @@ export function createApp(database: DbClient = defaultDb) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Lỗi máy chủ nội bộ.' });
   });
 
-  const clientDist = path.resolve(baseDir, '../../client/dist');
+  const clientDist = process.env.ECHO_CLIENT_DIST?.trim() || path.resolve(baseDir, '../../client/dist');
   if (!process.env.VERCEL && fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get('*', (req, res, next) => {

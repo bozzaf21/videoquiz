@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { BookMarked, Headphones, LogIn, LogOut, Moon, Sparkles, Sun } from 'lucide-react';
+import { BookMarked, Headphones, LogIn, LogOut, Moon, Settings, Sparkles, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
@@ -9,9 +9,10 @@ interface NavbarProps {
   reviewCount?: number;
   user?: User | null;
   onOpenAuth?: () => void;
+  onOpenSettings?: () => void;
 }
 
-export function Navbar({ vocabCount, reviewCount, user, onOpenAuth }: NavbarProps) {
+export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onOpenSettings }: NavbarProps) {
   const { pathname } = useLocation();
   const [dark, setDark] = useState(() => {
     const saved = localStorage.getItem('echoline_theme');
@@ -107,6 +108,18 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth }: NavbarProp
                 <span>Đăng nhập</span>
               </button>
             )
+          )}
+
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Cài đặt"
+              title="Cài đặt Gemini API Key"
+              className="p-2 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
           )}
 
           <button

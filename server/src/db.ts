@@ -60,7 +60,7 @@ function translatePgPlaceholders(sql: string, params: unknown[]): { sql: string;
 }
 
 function createSqliteClient(dbPath?: string): DbClient {
-  const target = dbPath ?? path.join(dataDir, 'videoquiz.db');
+  const target = dbPath ?? (process.env.ECHO_DB_PATH?.trim() || path.join(dataDir, 'videoquiz.db'));
   if (target !== ':memory:') {
     fs.mkdirSync(path.dirname(target), { recursive: true });
   }

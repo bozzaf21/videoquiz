@@ -141,6 +141,35 @@ async function translateFallback(text: string): Promise<string> {
 export function createLookupRouter(db: DbClient): Router {
   const router = Router();
 
+  router.get('/translate', async (req, res, next) => {
+    try {
+      const text = typeof req.query.text === 'string' ? req.query.text.trim() : '';
+      if (!text) {
+        res.status(400).json({ error: 'Thiếu câu cần dịch.' });
+        return;
+      }
+      const cacheKey = `tr:vi:${text}`;
+      const cached = await db.queryOne<{ payload: string }>(
+        'SELECT payload FROM lookup_cache WHERE word = $1',
+        [cacheKey]
+      );
+      if (cached?.payload) {
+        res.json({ translation: cached.payload });
+        return;
+      }
+      const translation = await translateFallback(text);
+      if (translation) {
+        await db.run(
+          'INSERT INTO lookup_cache (word, payload) VALUES ($1, $2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload',
+          [cacheKey, translation]
+        );
+      }
+      res.json({ translation });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/', async (req, res, next) => {
     try {
       const rawWord = typeof req.query.word === 'string' ? req.query.word : '';

@@ -3,6 +3,9 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
+  Eye,
+  EyeOff,
+  Languages,
   Mic,
   Pause,
   PenLine,
@@ -47,6 +50,10 @@ export function Watch({ onVocabChanged }: WatchProps) {
   const [rate, setRate] = useState(1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [lookup, setLookup] = useState<{ word: string; sentence: string } | null>(null);
+  const [hideText, setHideText] = useState(false);
+  const [showTrans, setShowTrans] = useState(false);
+  const [transMap, setTransMap] = useState<Record<string, string>>({});
+  const [translating, setTranslating] = useState(false);
 
   const playerRef = useRef<YouTubePlayerHandle>(null);
   const activeItemRef = useRef<HTMLDivElement>(null);
@@ -98,6 +105,37 @@ export function Watch({ onVocabChanged }: WatchProps) {
 
   const activeSegment = segments[activeIdx] ?? null;
 
+  useEffect(() => {
+    if (!showTrans) return;
+    let cancelled = false;
+    const targets = [activeIdx, activeIdx + 1, activeIdx + 2]
+      .map((i) => segments[i]?.text.trim())
+      .filter((t): t is string => Boolean(t && !transMap[t]));
+    if (!targets.length) return;
+
+    const currentText = activeSegment?.text.trim();
+    if (currentText && !transMap[currentText]) setTranslating(true);
+
+    Promise.all(
+      targets.map((text) =>
+        api
+          .translateSentence(text)
+          .then((res) => {
+            if (!cancelled && res.translation) {
+              setTransMap((prev) => (prev[text] ? prev : { ...prev, [text]: res.translation }));
+            }
+          })
+          .catch(() => {})
+      )
+    ).finally(() => {
+      if (!cancelled) setTranslating(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showTrans, activeIdx, segments, activeSegment?.text, transMap]);
+
   const scoreMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const p of progress) {
@@ -139,27 +177,29 @@ export function Watch({ onVocabChanged }: WatchProps) {
         return;
       }
 
-      if (e.altKey && e.key === 'ArrowLeft') {
+      const lowerKey = e.key.toLowerCase();
+
+      if (e.altKey && lowerKey === 'a') {
         e.preventDefault();
         if (idx > 0) go(idx - 1);
         return;
       }
 
-      if (e.altKey && e.key === 'ArrowRight') {
+      if (e.altKey && lowerKey === 'd') {
         e.preventDefault();
         if (idx < segs.length - 1) go(idx + 1);
         return;
       }
 
-      if (isTyping) return;
+      if (isTyping || e.ctrlKey || e.metaKey) return;
 
-      if (e.key === 'ArrowLeft') {
+      if (lowerKey === 'a') {
         e.preventDefault();
         if (idx > 0) go(idx - 1);
-      } else if (e.key === 'ArrowRight') {
+      } else if (lowerKey === 'd') {
         e.preventDefault();
         if (idx < segs.length - 1) go(idx + 1);
-      } else if (e.code === 'Space' || e.key.toLowerCase() === 'r') {
+      } else if (e.code === 'Space' || lowerKey === 'r') {
         e.preventDefault();
         replay();
       }
@@ -261,7 +301,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={() => playSegmentAt(Math.max(0, activeIdx - 1))}
                 disabled={activeIdx === 0}
                 aria-label="Câu trước"
-                title="Câu trước (← hoặc Alt+←)"
+                title="Câu trước (A hoặc Alt+A)"
                 className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipBack className="w-4 h-4" />
@@ -283,7 +323,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={() => playSegmentAt(Math.min(segments.length - 1, activeIdx + 1))}
                 disabled={activeIdx >= segments.length - 1}
                 aria-label="Câu tiếp theo"
-                title="Câu sau (→ hoặc Alt+→)"
+                title="Câu sau (D hoặc Alt+D)"
                 className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipForward className="w-4 h-4" />
@@ -323,25 +363,65 @@ export function Watch({ onVocabChanged }: WatchProps) {
           </div>
 
           {activeSegment && mode !== 'dictation' && (
-            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-neutral-400 font-mono">
+            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs text-neutral-400 font-mono">
                 <span>
                   Câu {activeIdx + 1} / {segments.length}
                 </span>
-                <span>
-                  {formatTime(activeSegment.start_sec)} – {formatTime(activeSegment.end_sec)}
-                </span>
+                <div className="flex items-center gap-1.5 font-sans">
+                  <button
+                    type="button"
+                    onClick={() => setHideText((v) => !v)}
+                    aria-pressed={hideText}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors ${
+                      hideText
+                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                        : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    {hideText ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                    <span>{hideText ? 'Hiện chữ' : 'Ẩn chữ'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowTrans((v) => !v)}
+                    aria-pressed={showTrans}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors ${
+                      showTrans
+                        ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                        : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    <Languages className="w-3 h-3" />
+                    <span>Dịch câu</span>
+                  </button>
+                  <span className="font-mono ml-1">
+                    {formatTime(activeSegment.start_sec)} – {formatTime(activeSegment.end_sec)}
+                  </span>
+                </div>
               </div>
-              <p className="text-base md:text-lg leading-relaxed font-medium">
-                <ClickableSubtitle
-                  text={activeSegment.text}
-                  savedWords={savedWords}
-                  onSelectWord={(word, sentence) => setLookup({ word, sentence })}
-                />
-              </p>
+              {hideText ? (
+                <p className="text-sm text-neutral-400 italic py-1">
+                  Đã ẩn chữ — nghe câu rồi bấm &quot;Hiện chữ&quot; để kiểm tra.
+                </p>
+              ) : (
+                <p className="text-base md:text-lg leading-relaxed font-medium">
+                  <ClickableSubtitle
+                    text={activeSegment.text}
+                    savedWords={savedWords}
+                    onSelectWord={(word, sentence) => setLookup({ word, sentence })}
+                  />
+                </p>
+              )}
+              {showTrans && (
+                <p className="text-sm text-indigo-600 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/40 rounded-xl px-3 py-2">
+                  {transMap[activeSegment.text] ||
+                    (translating ? 'Đang dịch...' : 'Không có bản dịch cho câu này.')}
+                </p>
+              )}
               <p className="text-[11px] text-neutral-400 flex flex-wrap items-center justify-between gap-2">
                 <span>Bấm vào từ bất kỳ để tra nghĩa & lưu vào sổ từ.</span>
-                <span className="font-mono">← Câu trước • Space/R Nghe lại • → Câu sau</span>
+                <span className="font-mono">A Câu trước • Space/R Nghe lại • D Câu sau</span>
               </p>
             </div>
           )}

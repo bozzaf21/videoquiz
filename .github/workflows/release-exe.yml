@@ -1,0 +1,47 @@
+name: Release EchoLine Portable
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build client
+        run: |
+          npm --prefix client ci
+          npm --prefix client run build
+
+      - name: Sync Cargo version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v', 'V')
+          $cargo = Get-Content "portable-web/Cargo.toml" -Raw
+          $cargo = $cargo -replace '(?m)^version = ".*"', "version = `"$ver`""
+          Set-Content "portable-web/Cargo.toml" $cargo
+
+      - name: Build echoline.exe
+        run: cargo build --manifest-path portable-web/Cargo.toml --release
+
+      - name: Upload Release Asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: portable-web/target/release/echoline.exe

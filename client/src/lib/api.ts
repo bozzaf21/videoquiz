@@ -104,6 +104,8 @@ export const api = {
     if (sentence) params.set('sentence', sentence);
     return request<LookupResponse>(`/api/lookup?${params.toString()}`);
   },
+  translateSentence: (text: string) =>
+    request<{ translation: string }>(`/api/lookup/translate?text=${encodeURIComponent(text)}`),
   getVocab: (status?: string, q?: string) => {
     const params = new URLSearchParams();
     if (status && status !== 'all') params.set('status', status);
@@ -132,4 +134,20 @@ export const api = {
     mode: 'dictation' | 'shadowing';
     score: number;
   }) => request<{ saved: boolean; score: number }>('/api/progress', { method: 'POST', body: JSON.stringify(payload) }),
+  getSettings: () => request<{ hasGeminiKey: boolean }>('/api/settings'),
+  saveSettings: (geminiApiKey: string) =>
+    request<{ hasGeminiKey: boolean }>('/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ geminiApiKey }),
+    }),
+  checkUpdate: () =>
+    request<{
+      currentVersion: string;
+      latestVersion?: string;
+      hasUpdate: boolean;
+      downloadUrl?: string;
+      releaseUrl?: string;
+    }>('/api/update/check'),
+  applyUpdate: () =>
+    request<{ updated: boolean; version: string }>('/api/update/apply', { method: 'POST' }),
 };

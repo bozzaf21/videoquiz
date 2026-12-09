@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 declare global {
   interface Window {
@@ -48,7 +48,7 @@ let ytApiPromise: Promise<void> | null = null;
 function loadYouTubeAPI(): Promise<void> {
   if (window.YT?.Player) return Promise.resolve();
   if (ytApiPromise) return ytApiPromise;
-  ytApiPromise = new Promise((resolve) => {
+  ytApiPromise = new Promise((resolve, reject) => {
     const prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       prev?.();
@@ -56,6 +56,11 @@ function loadYouTubeAPI(): Promise<void> {
     };
     const tag = document.createElement('script');
     tag.src = 'https://www.youtube.com/iframe_api';
+    tag.onerror = () => {
+      ytApiPromise = null;
+      tag.remove();
+      reject(new Error('Không tải được trình phát YouTube. Kiểm tra kết nối mạng hoặc trình chặn quảng cáo.'));
+    };
     document.head.appendChild(tag);
   });
   return ytApiPromise;
@@ -71,6 +76,8 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
     const suppressSyncUntilRef = useRef(0);
     const loopRef = useRef(loop);
     loopRef.current = loop;
+    const [loadError, setLoadError] = useState('');
+    const [retryNonce, setRetryNonce] = useState(0);
 
     useImperativeHandle(ref, () => ({
       playSegment(start, end) {
@@ -103,7 +110,9 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
       let cancelled = false;
       let timer: number | undefined;
 
-      loadYouTubeAPI().then(() => {
+      setLoadError('');
+      loadYouTubeAPI()
+        .then(() => {
         if (cancelled || !hostRef.current || !window.YT?.Player) return;
         hostRef.current.innerHTML = '';
         const mount = document.createElement('div');
@@ -156,7 +165,12 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
 
           onTimeUpdate?.(now);
         }, 50);
-      });
+      })
+        .catch((err) => {
+          if (!cancelled) {
+            setLoadError(err instanceof Error ? err.message : 'Không tải được trình phát YouTube.');
+          }
+        });
 
       return () => {
         cancelled = true;
@@ -165,11 +179,23 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
         playerRef.current?.destroy();
         playerRef.current = null;
       };
-    }, [youtubeId]);
+    }, [youtubeId, retryNonce]);
 
     return (
       <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-sm">
         <div ref={hostRef} className="w-full h-full [&>iframe]:w-full [&>iframe]:h-full" />
+        {loadError && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center bg-neutral-950/90 text-neutral-200">
+            <p className="text-xs sm:text-sm max-w-sm text-neutral-300">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => setRetryNonce((n) => n + 1)}
+              className="px-3.5 py-1.5 rounded-lg bg-white text-neutral-900 text-xs font-medium hover:opacity-90"
+            >
+              Thử tải lại
+            </button>
+          </div>
+        )}
       </div>
     );
   }

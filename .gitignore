@@ -5,4 +5,5 @@ server/data/
 server/.env
 client/.env
 .env
+portable-web/target/
 graphify-out/
