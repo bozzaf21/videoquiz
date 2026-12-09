@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 
 type SqliteDb = import('node:sqlite').DatabaseSync;
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.url ? path.dirname(fileURLToPath(import.meta.url)) : process.cwd();
 const dataDir = path.resolve(__dirname, '../data');
 
 export interface DbClient {

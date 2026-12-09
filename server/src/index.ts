@@ -10,7 +10,7 @@ import { createLookupRouter } from './routes/lookup.js';
 import { createVocabRouter } from './routes/vocab.js';
 import { createProgressRouter } from './routes/progress.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.url ? path.dirname(fileURLToPath(import.meta.url)) : process.cwd();
 const envPath = path.resolve(__dirname, '../.env');
 if (fs.existsSync(envPath) && typeof process.loadEnvFile === 'function') {
   process.loadEnvFile(envPath);
@@ -56,8 +56,12 @@ export function createApp(database: DbClient = defaultDb) {
 const app = createApp();
 export default app;
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain && !process.env.VERCEL) {
+const isMain =
+  !process.env.VERCEL &&
+  Boolean(import.meta.url) &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
   const PORT = Number(process.env.PORT || 3001);
   app.listen(PORT, () => {
     console.log(`EchoLine API listening on http://localhost:${PORT} (${defaultDb.kind})`);
