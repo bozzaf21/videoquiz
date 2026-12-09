@@ -234,44 +234,92 @@ export function parseTimedTextXml(xml: string): ParsedSegment[] {
   return clampSegmentOverlaps(segments);
 }
 
-// shortcut: uses YouTube InnerTube ANDROID player API; upgrade to yt-dlp if YouTube tightens client checks
-export async function fetchYouTubeTranscript(youtubeId: string, preferredLang = 'en'): Promise<ParsedSegment[]> {
-  const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
-    },
-    body: JSON.stringify({
-      context: {
-        client: {
-          clientName: 'ANDROID',
-          clientVersion: '20.10.38',
-          hl: preferredLang,
-          gl: 'US',
-        },
-      },
-      videoId: youtubeId,
-    }),
-    signal: AbortSignal.timeout(10000),
-  });
+const INNERTUBE_CLIENTS = [
+  {
+    name: 'ANDROID',
+    version: '20.10.38',
+    userAgent: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)',
+  },
+  {
+    name: 'IOS',
+    version: '19.45.4',
+    userAgent: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1 like Mac OS X)',
+  },
+  {
+    name: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+    version: '2.0',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  },
+];
 
-  if (!playerRes.ok) {
-    throw new Error(`Không tải được thông tin phụ đề từ YouTube (HTTP ${playerRes.status}).`);
+async function fetchCaptionTracks(youtubeId: string, preferredLang: string): Promise<{ tracks: CaptionTrack[]; userAgent: string }> {
+  for (const client of INNERTUBE_CLIENTS) {
+    try {
+      const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': client.userAgent,
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: client.name,
+              clientVersion: client.version,
+              hl: preferredLang,
+              gl: 'US',
+            },
+          },
+          videoId: youtubeId,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!playerRes.ok) continue;
+      const data = (await playerRes.json()) as {
+        captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] } };
+      };
+      const tracks = data?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+      if (tracks.length > 0) {
+        return { tracks, userAgent: client.userAgent };
+      }
+    } catch {
+      continue;
+    }
   }
 
-  const playerData = (await playerRes.json()) as {
-    captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] } };
-  };
-  const tracks = playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+  // Final fallback: parse captionTracks from watch HTML
+  try {
+    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    const watchRes = await fetch(`https://www.youtube.com/watch?v=${youtubeId}`, {
+      headers: { 'User-Agent': ua, 'Accept-Language': 'en-US,en;q=0.9' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (watchRes.ok) {
+      const html = await watchRes.text();
+      const match = html.match(/"captionTracks":(\[[\s\S]*?\])/);
+      if (match) {
+        const tracks = JSON.parse(match[1]) as CaptionTrack[];
+        if (tracks.length > 0) return { tracks, userAgent: ua };
+      }
+    }
+  } catch {
+    // Ignore fallback error
+  }
+
+  return { tracks: [], userAgent: INNERTUBE_CLIENTS[0].userAgent };
+}
+
+// shortcut: uses YouTube InnerTube player clients; cloud datacenter IPs may still require manual .srt/.vtt fallback
+export async function fetchYouTubeTranscript(youtubeId: string, preferredLang = 'en'): Promise<ParsedSegment[]> {
+  const { tracks, userAgent } = await fetchCaptionTracks(youtubeId, preferredLang);
   const track = selectCaptionTrack(tracks, preferredLang);
 
   if (!track) {
-    throw new Error('Video này không có phụ đề (CC) công khai. Hãy dán hoặc tải lên file .srt / .vtt.');
+    throw new Error('Không lấy được phụ đề tự động từ YouTube (video tắt CC hoặc YouTube chặn IP server). Hãy dán hoặc tải lên file .srt / .vtt.');
   }
 
   const capRes = await fetch(track.baseUrl, {
-    headers: { 'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 14)' },
+    headers: { 'User-Agent': userAgent },
     signal: AbortSignal.timeout(10000),
   });
   if (!capRes.ok) {

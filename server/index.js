@@ -51729,37 +51729,81 @@ function parseTimedTextXml(xml) {
   }
   return clampSegmentOverlaps(segments);
 }
-async function fetchYouTubeTranscript(youtubeId, preferredLang = "en") {
-  const playerRes = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14)"
-    },
-    body: JSON.stringify({
-      context: {
-        client: {
-          clientName: "ANDROID",
-          clientVersion: "20.10.38",
-          hl: preferredLang,
-          gl: "US"
-        }
-      },
-      videoId: youtubeId
-    }),
-    signal: AbortSignal.timeout(1e4)
-  });
-  if (!playerRes.ok) {
-    throw new Error(`Kh\xF4ng t\u1EA3i \u0111\u01B0\u1EE3c th\xF4ng tin ph\u1EE5 \u0111\u1EC1 t\u1EEB YouTube (HTTP ${playerRes.status}).`);
+var INNERTUBE_CLIENTS = [
+  {
+    name: "ANDROID",
+    version: "20.10.38",
+    userAgent: "com.google.android.youtube/20.10.38 (Linux; U; Android 14)"
+  },
+  {
+    name: "IOS",
+    version: "19.45.4",
+    userAgent: "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1 like Mac OS X)"
+  },
+  {
+    name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+    version: "2.0",
+    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
   }
-  const playerData = await playerRes.json();
-  const tracks = playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+];
+async function fetchCaptionTracks(youtubeId, preferredLang) {
+  for (const client of INNERTUBE_CLIENTS) {
+    try {
+      const playerRes = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": client.userAgent
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: client.name,
+              clientVersion: client.version,
+              hl: preferredLang,
+              gl: "US"
+            }
+          },
+          videoId: youtubeId
+        }),
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (!playerRes.ok) continue;
+      const data = await playerRes.json();
+      const tracks = data?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+      if (tracks.length > 0) {
+        return { tracks, userAgent: client.userAgent };
+      }
+    } catch {
+      continue;
+    }
+  }
+  try {
+    const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    const watchRes = await fetch(`https://www.youtube.com/watch?v=${youtubeId}`, {
+      headers: { "User-Agent": ua, "Accept-Language": "en-US,en;q=0.9" },
+      signal: AbortSignal.timeout(8e3)
+    });
+    if (watchRes.ok) {
+      const html = await watchRes.text();
+      const match = html.match(/"captionTracks":(\[[\s\S]*?\])/);
+      if (match) {
+        const tracks = JSON.parse(match[1]);
+        if (tracks.length > 0) return { tracks, userAgent: ua };
+      }
+    }
+  } catch {
+  }
+  return { tracks: [], userAgent: INNERTUBE_CLIENTS[0].userAgent };
+}
+async function fetchYouTubeTranscript(youtubeId, preferredLang = "en") {
+  const { tracks, userAgent } = await fetchCaptionTracks(youtubeId, preferredLang);
   const track = selectCaptionTrack(tracks, preferredLang);
   if (!track) {
-    throw new Error("Video n\xE0y kh\xF4ng c\xF3 ph\u1EE5 \u0111\u1EC1 (CC) c\xF4ng khai. H\xE3y d\xE1n ho\u1EB7c t\u1EA3i l\xEAn file .srt / .vtt.");
+    throw new Error("Kh\xF4ng l\u1EA5y \u0111\u01B0\u1EE3c ph\u1EE5 \u0111\u1EC1 t\u1EF1 \u0111\u1ED9ng t\u1EEB YouTube (video t\u1EAFt CC ho\u1EB7c YouTube ch\u1EB7n IP server). H\xE3y d\xE1n ho\u1EB7c t\u1EA3i l\xEAn file .srt / .vtt.");
   }
   const capRes = await fetch(track.baseUrl, {
-    headers: { "User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14)" },
+    headers: { "User-Agent": userAgent },
     signal: AbortSignal.timeout(1e4)
   });
   if (!capRes.ok) {
