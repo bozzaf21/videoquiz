@@ -1,8 +1,9 @@
-import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
+
+type SqliteDb = import('node:sqlite').DatabaseSync;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.resolve(__dirname, '../data');
@@ -65,8 +66,7 @@ function createSqliteClient(dbPath?: string): DbClient {
   if (target !== ':memory:') {
     fs.mkdirSync(path.dirname(target), { recursive: true });
   }
-  const sqlite = new DatabaseSync(target);
-  sqlite.exec('PRAGMA foreign_keys = ON;');
+  let sqlite: SqliteDb;
 
   let initPromise: Promise<void> | null = null;
   let initialized = false;
@@ -77,6 +77,9 @@ function createSqliteClient(dbPath?: string): DbClient {
       if (initialized) return Promise.resolve();
       if (initPromise) return initPromise;
       initPromise = (async () => {
+        const { DatabaseSync } = await import('node:sqlite');
+        sqlite = new DatabaseSync(target);
+        sqlite.exec('PRAGMA foreign_keys = ON;');
         sqlite.exec(`
           CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
