@@ -3,14 +3,27 @@
   "services": {
     "client": {
       "root": "client",
-      "framework": "vite",
-      "routePrefix": "/"
+      "framework": "vite"
     },
     "server": {
       "root": "server",
       "framework": "express",
-      "entrypoint": "src/index.ts",
-      "routePrefix": "/api"
+      "entrypoint": "src/index.ts"
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/:match*",
+      "destination": {
+        "service": "server",
+        "path": "/api/:match*"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "client"
+      }
+    }
+  ]
 }
