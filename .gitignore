@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tsbuildinfo
+server/data/
+server/.env
+.env
+graphify-out/

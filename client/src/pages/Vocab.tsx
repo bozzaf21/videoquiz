@@ -1,0 +1,187 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { BookOpen, Search, Trash2, Volume2 } from 'lucide-react';
+import { api, type VocabItem } from '../lib/api';
+import { speakWord } from '../lib/audio';
+
+const STATUS_LABELS: Record<VocabItem['status'], { label: string; cls: string; next: VocabItem['status'] }> = {
+  new: {
+    label: 'Mới',
+    cls: 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300',
+    next: 'learning',
+  },
+  learning: {
+    label: 'Đang học',
+    cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300',
+    next: 'mastered',
+  },
+  mastered: {
+    label: 'Đã thuộc',
+    cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300',
+    next: 'new',
+  },
+};
+
+interface VocabProps {
+  onVocabChanged: () => void;
+}
+
+export function Vocab({ onVocabChanged }: VocabProps) {
+  const [items, setItems] = useState<VocabItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<'all' | VocabItem['status']>('all');
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    setLoading(true);
+    api
+      .getVocab(statusFilter, query)
+      .then((res) => setItems(res.items))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [statusFilter, query]);
+
+  const speak = (item: VocabItem) => {
+    speakWord(item.word, item.audio_url);
+  };
+
+  const cycleStatus = async (item: VocabItem) => {
+    const next = STATUS_LABELS[item.status].next;
+    setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, status: next } : x)));
+    await api.updateVocabStatus(item.id, next);
+    onVocabChanged();
+  };
+
+  const handleDelete = async (id: number) => {
+    setItems((prev) => prev.filter((x) => x.id !== id));
+    await api.deleteVocab(id);
+    onVocabChanged();
+  };
+
+  return (
+    <main className="max-w-4xl mx-auto px-4 py-8 md:py-10 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Sổ từ vựng</h1>
+          <p className="text-sm text-neutral-500 mt-0.5">
+            Các từ bạn đã lưu trực tiếp từ phụ đề video.
+          </p>
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Tìm từ hoặc nghĩa..."
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {(['all', 'new', 'learning', 'mastered'] as const).map((st) => (
+          <button
+            key={st}
+            type="button"
+            onClick={() => setStatusFilter(st)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+              statusFilter === st
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+            }`}
+          >
+            {st === 'all' ? 'Tất cả' : STATUS_LABELS[st].label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <p className="text-sm text-neutral-500 py-8">Đang tải sổ từ...</p>
+      ) : items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center space-y-2">
+          <BookOpen className="w-8 h-8 mx-auto text-neutral-300 dark:text-neutral-700" />
+          <p className="text-sm text-neutral-500">
+            Chưa có từ nào. Mở một video và bấm vào từ bất kỳ trên phụ đề để lưu.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {items.map((item) => {
+            const st = STATUS_LABELS[item.status];
+            return (
+              <div
+                key={item.id}
+                className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-semibold">{item.word}</h2>
+                      {item.phonetic && (
+                        <span className="text-xs font-mono text-neutral-400">{item.phonetic}</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => speak(item)}
+                        aria-label={`Nghe phát âm ${item.word}`}
+                        className="p-1 rounded-lg text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => cycleStatus(item)}
+                        title="Bấm để đổi trạng thái học"
+                        className={`text-[11px] font-medium px-2.5 py-1 rounded-full transition-colors ${st.cls}`}
+                      >
+                        {st.label}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item.id)}
+                        aria-label={`Xóa ${item.word}`}
+                        className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {item.vi_meaning && (
+                    <p className="text-sm font-medium text-indigo-600 dark:text-indigo-400">
+                      {item.vi_meaning}
+                    </p>
+                  )}
+                  {item.meaning && (
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                      {item.meaning}
+                    </p>
+                  )}
+                </div>
+
+                {item.example_sentence && (
+                  <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs text-neutral-500 space-y-1">
+                    <p className="italic line-clamp-2">“{item.example_sentence}”</p>
+                    {item.video_id && (
+                      <Link
+                        to={`/watch/${item.video_id}?sentence=${encodeURIComponent(item.example_sentence)}&word=${encodeURIComponent(item.word)}`}
+                        className="inline-block text-neutral-700 dark:text-neutral-300 hover:underline font-medium"
+                      >
+                        Xem lại trong video →
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </main>
+  );
+}

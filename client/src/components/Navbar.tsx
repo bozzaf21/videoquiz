@@ -1,0 +1,97 @@
+import { Link, useLocation } from 'react-router-dom';
+import { BookMarked, Headphones, Moon, Sparkles, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+interface NavbarProps {
+  vocabCount?: number;
+  reviewCount?: number;
+}
+
+export function Navbar({ vocabCount, reviewCount }: NavbarProps) {
+  const { pathname } = useLocation();
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem('echoline_theme');
+    if (saved) return saved === 'dark';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+    localStorage.setItem('echoline_theme', dark ? 'dark' : 'light');
+  }, [dark]);
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white/80 dark:bg-neutral-950/80 backdrop-blur-md">
+      <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
+        <Link to="/" className="flex items-center gap-2.5 group">
+          <span className="w-8 h-8 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center transition-transform group-hover:scale-105">
+            <Headphones className="w-4 h-4" />
+          </span>
+          <span className="font-semibold tracking-tight text-base">EchoLine</span>
+        </Link>
+
+        <nav className="flex items-center gap-1.5">
+          <Link
+            to="/"
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+              pathname === '/'
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+            }`}
+          >
+            Thư viện
+          </Link>
+
+          <Link
+            to="/vocab"
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${
+              pathname === '/vocab'
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+            }`}
+          >
+            <BookMarked className="w-4 h-4" />
+            <span className="hidden sm:inline">Sổ từ vựng</span>
+            {typeof vocabCount === 'number' && vocabCount > 0 && (
+              <span className="text-xs px-1.5 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 tabular-nums">
+                {vocabCount}
+              </span>
+            )}
+          </Link>
+
+          <Link
+            to="/review"
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${
+              pathname === '/review'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Ôn tập ngay</span>
+            {typeof reviewCount === 'number' && reviewCount > 0 && (
+              <span
+                className={`text-xs px-1.5 py-0.5 rounded-full tabular-nums font-semibold ${
+                  pathname === '/review'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-indigo-600 text-white dark:bg-indigo-500'
+                }`}
+              >
+                {reviewCount}
+              </span>
+            )}
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setDark((d) => !d)}
+            aria-label={dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+            className="ml-1 p-2 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+          >
+            {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </nav>
+      </div>
+    </header>
+  );
+}

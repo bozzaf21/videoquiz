@@ -1,0 +1,463 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Mic,
+  Pause,
+  PenLine,
+  Play,
+  Repeat,
+  SkipBack,
+  SkipForward,
+  Subtitles,
+} from 'lucide-react';
+import { api, type ProgressEntry, type Segment, type Video } from '../lib/api';
+import { formatTime } from '../lib/diff';
+import { YouTubePlayer, type YouTubePlayerHandle } from '../components/YouTubePlayer';
+import { ClickableSubtitle } from '../components/ClickableSubtitle';
+import { WordPopover } from '../components/WordPopover';
+import { DictationPanel } from '../components/DictationPanel';
+import { ShadowingPanel } from '../components/ShadowingPanel';
+
+type Mode = 'transcript' | 'dictation' | 'shadowing';
+const SPEEDS = [0.75, 1, 1.25];
+
+interface WatchProps {
+  onVocabChanged: () => void;
+}
+
+export function Watch({ onVocabChanged }: WatchProps) {
+  const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const videoId = Number(id);
+  const targetSentence = searchParams.get('sentence') || '';
+  const targetWord = searchParams.get('word') || '';
+
+  const [video, setVideo] = useState<Video | null>(null);
+  const [segments, setSegments] = useState<Segment[]>([]);
+  const [progress, setProgress] = useState<ProgressEntry[]>([]);
+  const [savedWords, setSavedWords] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [mode, setMode] = useState<Mode>('transcript');
+  const [loop, setLoop] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [lookup, setLookup] = useState<{ word: string; sentence: string } | null>(null);
+
+  const playerRef = useRef<YouTubePlayerHandle>(null);
+  const activeItemRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (mode === 'transcript') {
+      activeItemRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activeIdx, mode]);
+
+  useEffect(() => {
+    if (!Number.isInteger(videoId) || videoId <= 0) {
+      setError('ID video không hợp lệ.');
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    Promise.all([api.getVideo(videoId), api.getVocab()])
+      .then(([vidRes, vocRes]) => {
+        setVideo(vidRes.video);
+        setSegments(vidRes.segments);
+        setProgress(vidRes.progress);
+        setSavedWords(new Set(vocRes.items.map((w) => w.word.toLowerCase())));
+
+        if (vidRes.segments.length && (targetSentence || targetWord)) {
+          const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+          const want = norm(targetSentence);
+          let matchIdx = want
+            ? vidRes.segments.findIndex((s) => norm(s.text) === want)
+            : -1;
+          if (matchIdx === -1 && want) {
+            matchIdx = vidRes.segments.findIndex((s) => norm(s.text).includes(want) || want.includes(norm(s.text)));
+          }
+          if (matchIdx === -1 && targetWord) {
+            const wordRe = new RegExp(`\\b${targetWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+            matchIdx = vidRes.segments.findIndex((s) => wordRe.test(s.text));
+          }
+          if (matchIdx !== -1) {
+            const seg = vidRes.segments[matchIdx];
+            setActiveIdx(matchIdx);
+            setTimeout(() => playerRef.current?.playSegment(seg.start_sec, seg.end_sec), 0);
+          }
+        }
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Không tải được video.'))
+      .finally(() => setLoading(false));
+  }, [videoId]);
+
+  const activeSegment = segments[activeIdx] ?? null;
+
+  const scoreMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of progress) {
+      map.set(`${p.segment_idx}:${p.mode}`, p.score);
+    }
+    return map;
+  }, [progress]);
+
+  const playSegmentAt = (idx: number) => {
+    const seg = segments[idx];
+    if (!seg) return;
+    setActiveIdx(idx);
+    playerRef.current?.playSegment(seg.start_sec, seg.end_sec);
+  };
+
+  const handleReplay = () => {
+    if (!activeSegment) return;
+    playerRef.current?.playSegment(activeSegment.start_sec, activeSegment.end_sec);
+  };
+
+  const shortcutRef = useRef({ activeIdx, segments, playSegmentAt, handleReplay });
+  shortcutRef.current = { activeIdx, segments, playSegmentAt, handleReplay };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable;
+
+      const { activeIdx: idx, segments: segs, playSegmentAt: go, handleReplay: replay } =
+        shortcutRef.current;
+      if (!segs.length) return;
+
+      if (e.ctrlKey && e.code === 'Space') {
+        e.preventDefault();
+        replay();
+        return;
+      }
+
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (idx > 0) go(idx - 1);
+        return;
+      }
+
+      if (e.altKey && e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (idx < segs.length - 1) go(idx + 1);
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (idx > 0) go(idx - 1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (idx < segs.length - 1) go(idx + 1);
+      } else if (e.code === 'Space' || e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        replay();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleSpeedChange = (nextRate: number) => {
+    setRate(nextRate);
+    playerRef.current?.setRate(nextRate);
+  };
+
+  const handleSaveScore = (targetMode: 'dictation' | 'shadowing', score: number) => {
+    if (!video || !activeSegment) return;
+    api.saveProgress({ video_id: video.id, segment_idx: activeSegment.idx, mode: targetMode, score }).catch(() => {});
+    setProgress((prev) => {
+      const rest = prev.filter((p) => !(p.segment_idx === activeSegment.idx && p.mode === targetMode));
+      const old = prev.find((p) => p.segment_idx === activeSegment.idx && p.mode === targetMode);
+      return [
+        ...rest,
+        {
+          segment_idx: activeSegment.idx,
+          mode: targetMode,
+          score: Math.max(old?.score ?? 0, score),
+          updated_at: new Date().toISOString(),
+        },
+      ];
+    });
+  };
+
+  const handleTimeUpdate = (sec: number) => {
+    if (mode !== 'transcript' || loop) return;
+    let found = -1;
+    for (let i = segments.length - 1; i >= 0; i--) {
+      if (sec >= segments[i].start_sec && sec <= segments[i].end_sec) {
+        found = i;
+        break;
+      }
+    }
+    if (found !== -1 && found !== activeIdx) {
+      setActiveIdx(found);
+    }
+  };
+
+  if (loading) {
+    return (
+      <main className="max-w-6xl mx-auto px-4 py-12 text-sm text-neutral-500">
+        Đang tải bài học...
+      </main>
+    );
+  }
+
+  if (error || !video) {
+    return (
+      <main className="max-w-6xl mx-auto px-4 py-16 text-center space-y-3">
+        <p className="text-neutral-500">{error || 'Không tìm thấy video.'}</p>
+        <Link to="/" className="text-sm font-medium underline">
+          Quay lại thư viện
+        </Link>
+      </main>
+    );
+  }
+
+  return (
+    <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
+      <div className="flex items-center gap-3">
+        <Link
+          to="/"
+          aria-label="Quay lại thư viện"
+          className="p-2 rounded-xl border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors shrink-0"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </Link>
+        <div className="min-w-0">
+          <h1 className="font-semibold text-base md:text-lg truncate">{video.title}</h1>
+          <p className="text-xs text-neutral-500">
+            {video.channel} • {segments.length} câu phụ đề
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left column: Video + Controls + Current Subtitle */}
+        <div className="lg:col-span-7 space-y-4">
+          <YouTubePlayer
+            ref={playerRef}
+            youtubeId={video.youtube_id}
+            loop={loop}
+            onTimeUpdate={handleTimeUpdate}
+            onPlayStateChange={setIsPlaying}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-3.5 py-2.5">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => playSegmentAt(Math.max(0, activeIdx - 1))}
+                disabled={activeIdx === 0}
+                aria-label="Câu trước"
+                title="Câu trước (← hoặc Alt+←)"
+                className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
+              >
+                <SkipBack className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (isPlaying ? playerRef.current?.pause() : handleReplay())}
+                aria-label={isPlaying ? 'Tạm dừng' : 'Phát câu hiện tại'}
+                title="Nghe lại câu (Space / R hoặc Ctrl+Space)"
+                className="px-3.5 py-2 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+              >
+                {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                <span>{isPlaying ? 'Tạm dừng' : 'Nghe câu'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => playSegmentAt(Math.min(segments.length - 1, activeIdx + 1))}
+                disabled={activeIdx >= segments.length - 1}
+                aria-label="Câu tiếp theo"
+                title="Câu sau (→ hoặc Alt+→)"
+                className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLoop((v) => !v)}
+                aria-pressed={loop}
+                title="Lặp lại câu hiện tại"
+                className={`p-2 rounded-xl transition-colors ${
+                  loop
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <Repeat className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1">
+              {SPEEDS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => handleSpeedChange(s)}
+                  className={`px-2 py-1 rounded-lg text-xs font-mono transition-colors ${
+                    rate === s
+                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-semibold'
+                      : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  {s}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeSegment && mode !== 'dictation' && (
+            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-neutral-400 font-mono">
+                <span>
+                  Câu {activeIdx + 1} / {segments.length}
+                </span>
+                <span>
+                  {formatTime(activeSegment.start_sec)} – {formatTime(activeSegment.end_sec)}
+                </span>
+              </div>
+              <p className="text-base md:text-lg leading-relaxed font-medium">
+                <ClickableSubtitle
+                  text={activeSegment.text}
+                  savedWords={savedWords}
+                  onSelectWord={(word, sentence) => setLookup({ word, sentence })}
+                />
+              </p>
+              <p className="text-[11px] text-neutral-400 flex flex-wrap items-center justify-between gap-2">
+                <span>Bấm vào từ bất kỳ để tra nghĩa & lưu vào sổ từ.</span>
+                <span className="font-mono">← Câu trước • Space/R Nghe lại • → Câu sau</span>
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Right column: 3 Learning Tabs */}
+        <div className="lg:col-span-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
+          <div className="grid grid-cols-3 border-b border-neutral-200 dark:border-neutral-800 p-1.5 gap-1 bg-neutral-50 dark:bg-neutral-950/60">
+            {[
+              { key: 'transcript' as const, label: 'Phụ đề', icon: Subtitles },
+              { key: 'dictation' as const, label: 'Dictation', icon: PenLine },
+              { key: 'shadowing' as const, label: 'Shadowing', icon: Mic },
+            ].map(({ key, label, icon: Icon }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setMode(key)}
+                className={`py-2 px-2 rounded-xl text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                  mode === key
+                    ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-sm'
+                    : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="p-4">
+            {mode === 'transcript' && (
+              <div className="space-y-1.5 max-h-[540px] overflow-y-auto pr-1">
+                {segments.map((seg, i) => {
+                  const isActive = i === activeIdx;
+                  const dictScore = scoreMap.get(`${seg.idx}:dictation`);
+                  const shadScore = scoreMap.get(`${seg.idx}:shadowing`);
+                  const best = Math.max(dictScore ?? 0, shadScore ?? 0);
+
+                  return (
+                    <div
+                      key={seg.id}
+                      ref={isActive ? activeItemRef : undefined}
+                      onClick={() => playSegmentAt(i)}
+                      className={`p-3 rounded-xl border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'border-neutral-900 dark:border-white bg-neutral-50 dark:bg-neutral-800/70'
+                          : 'border-transparent hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-neutral-400 font-mono mb-1">
+                        <span>
+                          #{i + 1} • {formatTime(seg.start_sec)}
+                        </span>
+                        {best >= 80 && (
+                          <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5 font-sans">
+                            <CheckCircle2 className="w-3 h-3" /> {best}%
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm leading-relaxed text-neutral-800 dark:text-neutral-200">
+                        <ClickableSubtitle
+                          text={seg.text}
+                          savedWords={savedWords}
+                          onSelectWord={(word, sentence) => setLookup({ word, sentence })}
+                        />
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {mode === 'dictation' && activeSegment && (
+              <DictationPanel
+                segment={activeSegment}
+                totalSegments={segments.length}
+                savedWords={savedWords}
+                onReplay={handleReplay}
+                onNext={() => playSegmentAt(Math.min(segments.length - 1, activeIdx + 1))}
+                onScore={(score) => handleSaveScore('dictation', score)}
+                onSelectWord={(word, sentence) => setLookup({ word, sentence })}
+              />
+            )}
+
+            {mode === 'shadowing' && activeSegment && (
+              <ShadowingPanel
+                segment={activeSegment}
+                savedWords={savedWords}
+                onPlayOriginal={handleReplay}
+                onPauseOriginal={() => playerRef.current?.pause()}
+                onScore={(score) => handleSaveScore('shadowing', score)}
+                onSelectWord={(word, sentence) => setLookup({ word, sentence })}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {lookup && (() => {
+        const lookupSeg = segments.find((s) => s.text === lookup.sentence) ?? activeSegment;
+        return (
+          <WordPopover
+            word={lookup.word}
+            sentence={lookup.sentence}
+            videoId={video.id}
+            timestampStart={lookupSeg?.start_sec}
+            timestampEnd={lookupSeg?.end_sec}
+            isSaved={savedWords.has(lookup.word.toLowerCase())}
+            onClose={() => setLookup(null)}
+            onSaved={(w) => {
+              setSavedWords((prev) => new Set(prev).add(w.toLowerCase()));
+              onVocabChanged();
+            }}
+          />
+        );
+      })()}
+    </main>
+  );
+}
