@@ -3,5 +3,6 @@ dist/
 *.tsbuildinfo
 server/data/
 server/.env
+client/.env
 .env
 graphify-out/
