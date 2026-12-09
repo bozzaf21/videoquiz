@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../db.js';
 
 interface DictionaryApiEntry {
   word: string;
@@ -138,97 +138,102 @@ async function translateFallback(text: string): Promise<string> {
   }
 }
 
-export function createLookupRouter(db: DatabaseSync): Router {
+export function createLookupRouter(db: DbClient): Router {
   const router = Router();
 
-  router.get('/', async (req, res) => {
-    const rawWord = typeof req.query.word === 'string' ? req.query.word : '';
-    const sentence = typeof req.query.sentence === 'string' ? req.query.sentence.trim() : '';
+  router.get('/', async (req, res, next) => {
+    try {
+      const rawWord = typeof req.query.word === 'string' ? req.query.word : '';
+      const sentence = typeof req.query.sentence === 'string' ? req.query.sentence.trim() : '';
 
-    const word = rawWord
-      .trim()
-      .toLowerCase()
-      .replace(/^[^a-zA-Z0-9'-]+|[^a-zA-Z0-9'-]+$/g, '');
+      const word = rawWord
+        .trim()
+        .toLowerCase()
+        .replace(/^[^a-zA-Z0-9'-]+|[^a-zA-Z0-9'-]+$/g, '');
 
-    if (!word) {
-      res.status(400).json({ error: 'Thiếu từ cần tra.' });
-      return;
-    }
-
-    const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
-    const cacheKey = hasGemini ? `gemini:v1:${word}::${sentence}` : word;
-
-    const cached = db.prepare('SELECT payload FROM lookup_cache WHERE word = ?').get(cacheKey) as
-      | { payload: string }
-      | undefined;
-
-    if (cached) {
-      const parsed = JSON.parse(cached.payload) as LookupResult;
-      if (sentence && !parsed.sentenceTranslation) {
-        parsed.sentenceTranslation = await translateFallback(sentence);
-      }
-      res.json(parsed);
-      return;
-    }
-
-    const [dict, gemini] = await Promise.all([
-      fetchDictionaryEntry(word),
-      hasGemini ? lookupWithGemini(word, sentence) : Promise.resolve(null),
-    ]);
-
-    if (gemini) {
-      const definitions: LookupResult['definitions'] = [];
-      if (gemini.definitionEn) {
-        definitions.push({
-          partOfSpeech: gemini.partOfSpeech || dict.partOfSpeech || '',
-          definition: gemini.definitionEn,
-        });
-      }
-      for (const d of dict.definitions) {
-        if (definitions.length >= 3) break;
-        definitions.push(d);
+      if (!word) {
+        res.status(400).json({ error: 'Thiếu từ cần tra.' });
+        return;
       }
 
+      const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
+      const cacheKey = hasGemini ? `gemini:v1:${word}::${sentence}` : word;
+
+      const cached = await db.queryOne<{ payload: string }>(
+        'SELECT payload FROM lookup_cache WHERE word = $1',
+        [cacheKey]
+      );
+
+      if (cached) {
+        const parsed = JSON.parse(cached.payload) as LookupResult;
+        if (sentence && !parsed.sentenceTranslation) {
+          parsed.sentenceTranslation = await translateFallback(sentence);
+        }
+        res.json(parsed);
+        return;
+      }
+
+      const [dict, gemini] = await Promise.all([
+        fetchDictionaryEntry(word),
+        hasGemini ? lookupWithGemini(word, sentence) : Promise.resolve(null),
+      ]);
+
+      if (gemini) {
+        const definitions: LookupResult['definitions'] = [];
+        if (gemini.definitionEn) {
+          definitions.push({
+            partOfSpeech: gemini.partOfSpeech || dict.partOfSpeech || '',
+            definition: gemini.definitionEn,
+          });
+        }
+        for (const d of dict.definitions) {
+          if (definitions.length >= 3) break;
+          definitions.push(d);
+        }
+
+        const result: LookupResult = {
+          word,
+          phonetic: gemini.phonetic || dict.phonetic,
+          audioUrl: dict.audioUrl,
+          partOfSpeech: gemini.partOfSpeech || dict.partOfSpeech,
+          definitions,
+          viMeaning: gemini.viMeaning || '',
+          sentenceTranslation: gemini.sentenceTranslation || '',
+        };
+
+        await db.run(
+          'INSERT INTO lookup_cache (word, payload) VALUES ($1, $2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload',
+          [cacheKey, JSON.stringify(result)]
+        );
+        res.json(result);
+        return;
+      }
+
+      const viMeaning = await translateFallback(word);
       const result: LookupResult = {
         word,
-        phonetic: gemini.phonetic || dict.phonetic,
+        phonetic: dict.phonetic,
         audioUrl: dict.audioUrl,
-        partOfSpeech: gemini.partOfSpeech || dict.partOfSpeech,
-        definitions,
-        viMeaning: gemini.viMeaning || '',
-        sentenceTranslation: gemini.sentenceTranslation || '',
+        partOfSpeech: dict.partOfSpeech,
+        definitions: dict.definitions,
+        viMeaning,
       };
 
-      db.prepare('INSERT OR REPLACE INTO lookup_cache (word, payload) VALUES (?, ?)').run(
-        cacheKey,
-        JSON.stringify(result)
-      );
+      if (dict.definitions.length > 0 || viMeaning) {
+        await db.run(
+          'INSERT INTO lookup_cache (word, payload) VALUES ($1, $2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload',
+          [word, JSON.stringify(result)]
+        );
+      }
+
+      if (sentence) {
+        result.sentenceTranslation = await translateFallback(sentence);
+      }
+
       res.json(result);
-      return;
+    } catch (err) {
+      next(err);
     }
-
-    const viMeaning = await translateFallback(word);
-    const result: LookupResult = {
-      word,
-      phonetic: dict.phonetic,
-      audioUrl: dict.audioUrl,
-      partOfSpeech: dict.partOfSpeech,
-      definitions: dict.definitions,
-      viMeaning,
-    };
-
-    if (dict.definitions.length > 0 || viMeaning) {
-      db.prepare('INSERT OR REPLACE INTO lookup_cache (word, payload) VALUES (?, ?)').run(
-        word,
-        JSON.stringify(result)
-      );
-    }
-
-    if (sentence) {
-      result.sentenceTranslation = await translateFallback(sentence);
-    }
-
-    res.json(result);
   });
 
   return router;

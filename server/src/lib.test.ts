@@ -103,10 +103,11 @@ describe('calculateNextSrs', () => {
 });
 
 describe('SQLite database seed', () => {
-  it('seeds sample videos and segments into in-memory DB', () => {
+  it('seeds sample videos and segments into in-memory DB', async () => {
     const db = createDatabase(':memory:');
-    const videos = db.prepare('SELECT * FROM videos').all();
-    const segs = db.prepare('SELECT * FROM segments').all();
+    await db.init();
+    const videos = await db.query('SELECT * FROM videos');
+    const segs = await db.query('SELECT * FROM segments');
     assert.equal(videos.length, 2);
     assert.ok(segs.length >= 14);
   });

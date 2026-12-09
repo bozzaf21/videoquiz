@@ -1,3 +1,5 @@
+import { supabase } from './supabase';
+
 export interface Video {
   id: number;
   youtube_id: string;
@@ -62,8 +64,16 @@ export interface VocabItem {
 export type SrsRating = 'again' | 'hard' | 'good';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  let authHeader: Record<string, string> = {};
+  if (supabase) {
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.access_token) {
+      authHeader = { Authorization: `Bearer ${data.session.access_token}` };
+    }
+  }
+
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: { 'Content-Type': 'application/json', ...authHeader, ...(init?.headers ?? {}) },
     ...init,
   });
   const data = await res.json().catch(() => ({}));

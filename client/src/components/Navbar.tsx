@@ -1,13 +1,17 @@
 import { Link, useLocation } from 'react-router-dom';
-import { BookMarked, Headphones, Moon, Sparkles, Sun } from 'lucide-react';
+import { BookMarked, Headphones, LogIn, LogOut, Moon, Sparkles, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
 
 interface NavbarProps {
   vocabCount?: number;
   reviewCount?: number;
+  user?: User | null;
+  onOpenAuth?: () => void;
 }
 
-export function Navbar({ vocabCount, reviewCount }: NavbarProps) {
+export function Navbar({ vocabCount, reviewCount, user, onOpenAuth }: NavbarProps) {
   const { pathname } = useLocation();
   const [dark, setDark] = useState(() => {
     const saved = localStorage.getItem('echoline_theme');
@@ -22,8 +26,8 @@ export function Navbar({ vocabCount, reviewCount }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white/80 dark:bg-neutral-950/80 backdrop-blur-md">
-      <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
-        <Link to="/" className="flex items-center gap-2.5 group">
+      <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+        <Link to="/" className="flex items-center gap-2.5 group shrink-0">
           <span className="w-8 h-8 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center transition-transform group-hover:scale-105">
             <Headphones className="w-4 h-4" />
           </span>
@@ -68,7 +72,7 @@ export function Navbar({ vocabCount, reviewCount }: NavbarProps) {
             }`}
           >
             <Sparkles className="w-4 h-4" />
-            <span>Ôn tập ngay</span>
+            <span className="hidden sm:inline">Ôn tập ngay</span>
             {typeof reviewCount === 'number' && reviewCount > 0 && (
               <span
                 className={`text-xs px-1.5 py-0.5 rounded-full tabular-nums font-semibold ${
@@ -82,11 +86,34 @@ export function Navbar({ vocabCount, reviewCount }: NavbarProps) {
             )}
           </Link>
 
+          {supabase && (
+            user ? (
+              <button
+                type="button"
+                onClick={() => void supabase?.auth.signOut()}
+                title={`Đang đăng nhập: ${user.email || 'User'} (Bấm để đăng xuất)`}
+                className="ml-1 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5"
+              >
+                <span className="max-w-[90px] truncate hidden md:inline">{user.email?.split('@')[0]}</span>
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="ml-1 px-3 py-1.5 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Đăng nhập</span>
+              </button>
+            )
+          )}
+
           <button
             type="button"
             onClick={() => setDark((d) => !d)}
             aria-label={dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-            className="ml-1 p-2 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+            className="ml-0.5 p-2 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
           >
             {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
