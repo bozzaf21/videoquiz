@@ -53,10 +53,12 @@ export function createApp(database: DbClient = defaultDb) {
   return app;
 }
 
+const app = createApp();
+export default app;
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain && !process.env.VERCEL) {
   const PORT = Number(process.env.PORT || 3001);
-  const app = createApp();
   app.listen(PORT, () => {
     console.log(`EchoLine API listening on http://localhost:${PORT} (${defaultDb.kind})`);
   });
