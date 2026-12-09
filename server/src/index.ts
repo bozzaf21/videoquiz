@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { db as defaultDb, type DbClient } from './db.js';
 import { attachUser, isAuthEnabled } from './middleware/auth.js';
 import { createVideosRouter } from './routes/videos.js';
@@ -10,8 +9,8 @@ import { createLookupRouter } from './routes/lookup.js';
 import { createVocabRouter } from './routes/vocab.js';
 import { createProgressRouter } from './routes/progress.js';
 
-const __dirname = import.meta.url ? path.dirname(fileURLToPath(import.meta.url)) : process.cwd();
-const envPath = path.resolve(__dirname, '../.env');
+const baseDir = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
+const envPath = path.resolve(baseDir, '../.env');
 if (fs.existsSync(envPath) && typeof process.loadEnvFile === 'function') {
   process.loadEnvFile(envPath);
 }
@@ -41,7 +40,7 @@ export function createApp(database: DbClient = defaultDb) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Lỗi máy chủ nội bộ.' });
   });
 
-  const clientDist = path.resolve(__dirname, '../../client/dist');
+  const clientDist = path.resolve(baseDir, '../../client/dist');
   if (!process.env.VERCEL && fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get('*', (req, res, next) => {
@@ -56,11 +55,7 @@ export function createApp(database: DbClient = defaultDb) {
 const app = createApp();
 export default app;
 
-const isMain =
-  !process.env.VERCEL &&
-  Boolean(import.meta.url) &&
-  Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = !process.env.VERCEL && typeof require !== 'undefined' && require.main === module;
 if (isMain) {
   const PORT = Number(process.env.PORT || 3001);
   app.listen(PORT, () => {

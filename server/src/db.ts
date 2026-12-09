@@ -1,12 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 
 type SqliteDb = import('node:sqlite').DatabaseSync;
 
-const __dirname = import.meta.url ? path.dirname(fileURLToPath(import.meta.url)) : process.cwd();
-const dataDir = path.resolve(__dirname, '../data');
+const dataDir = path.resolve(typeof __dirname !== 'undefined' ? __dirname : process.cwd(), '../data');
 
 export interface DbClient {
   kind: 'postgres' | 'sqlite';
