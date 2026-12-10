@@ -56,12 +56,17 @@ export function Watch({ onVocabChanged }: WatchProps) {
   const [translating, setTranslating] = useState(false);
 
   const playerRef = useRef<YouTubePlayerHandle>(null);
+  const transcriptListRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (mode === 'transcript') {
-      activeItemRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
+    if (mode !== 'transcript') return;
+    const box = transcriptListRef.current;
+    const item = activeItemRef.current;
+    if (!box || !item) return;
+    const itemTop = item.offsetTop - box.offsetTop;
+    const target = itemTop - box.clientHeight / 2 + item.clientHeight / 2;
+    box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
   }, [activeIdx, mode]);
 
   useEffect(() => {
@@ -286,13 +291,15 @@ export function Watch({ onVocabChanged }: WatchProps) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left column: Video + Controls + Current Subtitle */}
         <div className="lg:col-span-7 space-y-4">
-          <YouTubePlayer
-            ref={playerRef}
-            youtubeId={video.youtube_id}
-            loop={loop}
-            onTimeUpdate={handleTimeUpdate}
-            onPlayStateChange={setIsPlaying}
-          />
+          <div className="sticky top-14 z-20 lg:static bg-neutral-50 dark:bg-neutral-950">
+            <YouTubePlayer
+              ref={playerRef}
+              youtubeId={video.youtube_id}
+              loop={loop}
+              onTimeUpdate={handleTimeUpdate}
+              onPlayStateChange={setIsPlaying}
+            />
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-3 sm:px-3.5 py-2 sm:py-2.5">
             <div className="flex items-center gap-1">
@@ -453,7 +460,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
 
           <div className="p-4">
             {mode === 'transcript' && (
-              <div className="space-y-1.5 max-h-[540px] overflow-y-auto pr-1">
+              <div ref={transcriptListRef} className="space-y-1.5 max-h-[42vh] lg:max-h-[540px] overflow-y-auto pr-1">
                 {segments.map((seg, i) => {
                   const isActive = i === activeIdx;
                   const dictScore = scoreMap.get(`${seg.idx}:dictation`);
