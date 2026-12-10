@@ -58,10 +58,19 @@ export function DictationPanel({
     onScore(res.score);
   };
 
+  const keepInputFocus = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+  };
+
   const handleHint = () => {
     setInput((prev) => getNextHint(segment.text, prev));
     setResult(null);
-    inputRef.current?.focus();
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
+  const handleReplayClick = () => {
+    onReplay();
+    inputRef.current?.focus({ preventScroll: true });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -100,9 +109,9 @@ export function DictationPanel({
           if (result) setResult(null);
         }}
         onKeyDown={handleKeyDown}
-        rows={3}
+        rows={2}
         placeholder="Gõ những gì bạn nghe được..."
-        className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-3.5 py-3 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white resize-none"
+        className="w-full min-h-[64px] sm:min-h-[88px] rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-3.5 py-2.5 sm:py-3 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white resize-none"
       />
 
       <div className="flex flex-wrap items-center gap-1.5">
@@ -117,6 +126,8 @@ export function DictationPanel({
 
         <button
           type="button"
+          onPointerDown={keepInputFocus}
+          onMouseDown={keepInputFocus}
           onClick={handleHint}
           className="px-2.5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 transition-colors"
         >
@@ -126,7 +137,12 @@ export function DictationPanel({
 
         <button
           type="button"
-          onClick={() => setShowAnswer((v) => !v)}
+          onPointerDown={keepInputFocus}
+          onMouseDown={keepInputFocus}
+          onClick={() => {
+            setShowAnswer((v) => !v);
+            inputRef.current?.focus({ preventScroll: true });
+          }}
           className="px-2.5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 transition-colors"
         >
           {showAnswer ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -135,7 +151,9 @@ export function DictationPanel({
 
         <button
           type="button"
-          onClick={onReplay}
+          onPointerDown={keepInputFocus}
+          onMouseDown={keepInputFocus}
+          onClick={handleReplayClick}
           className="ml-auto px-2.5 py-2 rounded-xl text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1 transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />

@@ -301,25 +301,29 @@ export function Watch({ onVocabChanged }: WatchProps) {
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-3 sm:px-3.5 py-2 sm:py-2.5">
-            <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 overflow-x-auto">
+            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
               <button
                 type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => playSegmentAt(Math.max(0, activeIdx - 1))}
                 disabled={activeIdx === 0}
                 aria-label="Câu trước"
                 title="Câu trước (A hoặc Alt+A)"
-                className="p-2.5 sm:p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
+                className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipBack className="w-4 h-4" />
               </button>
 
               <button
                 type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => (isPlaying ? playerRef.current?.pause() : handleReplay())}
                 aria-label={isPlaying ? 'Tạm dừng' : 'Phát câu hiện tại'}
                 title="Nghe lại câu (Space / R hoặc Ctrl+Space)"
-                className="px-3.5 py-2.5 sm:py-2 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                className="px-3 sm:px-3.5 py-2 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity"
               >
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
                 <span>{isPlaying ? 'Tạm dừng' : 'Nghe câu'}</span>
@@ -327,21 +331,25 @@ export function Watch({ onVocabChanged }: WatchProps) {
 
               <button
                 type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => playSegmentAt(Math.min(segments.length - 1, activeIdx + 1))}
                 disabled={activeIdx >= segments.length - 1}
                 aria-label="Câu tiếp theo"
                 title="Câu sau (D hoặc Alt+D)"
-                className="p-2.5 sm:p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
+                className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipForward className="w-4 h-4" />
               </button>
 
               <button
                 type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setLoop((v) => !v)}
                 aria-pressed={loop}
                 title="Lặp lại câu hiện tại"
-                className={`p-2.5 sm:p-2 rounded-xl transition-colors ${
+                className={`p-2 rounded-xl transition-colors ${
                   loop
                     ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
                     : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
@@ -351,13 +359,15 @@ export function Watch({ onVocabChanged }: WatchProps) {
               </button>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
               {SPEEDS.map((s) => (
                 <button
                   key={s}
                   type="button"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => handleSpeedChange(s)}
-                  className={`px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg text-xs font-mono transition-colors ${
+                  className={`px-2 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-xs font-mono transition-colors ${
                     rate === s
                       ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-semibold'
                       : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
