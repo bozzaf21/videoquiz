@@ -38,7 +38,7 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
         <nav className="flex items-center gap-1 sm:gap-1.5">
           <Link
             to="/"
-            className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
+            className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
               pathname === '/'
                 ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
                 : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
