@@ -33,42 +33,6 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-  build-windows:
-    needs: release-meta
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Build client
-        run: |
-          npm --prefix client ci
-          npm --prefix client run build
-
-      - name: Sync Cargo version
-        shell: pwsh
-        run: |
-          $ver = "${{ needs.release-meta.outputs.version }}"
-          $cargo = Get-Content "portable-web/Cargo.toml" -Raw
-          $cargo = $cargo -replace '(?m)^version = ".*"', "version = `"$ver`""
-          Set-Content "portable-web/Cargo.toml" $cargo
-
-      - name: Build echoline.exe
-        run: cargo build --manifest-path portable-web/Cargo.toml --release
-
-      - name: Upload Windows Release Asset
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.release-meta.outputs.tag }}
-          files: portable-web/target/release/echoline.exe
-
   build-linux-armv7:
     needs: release-meta
     runs-on: ubuntu-22.04
