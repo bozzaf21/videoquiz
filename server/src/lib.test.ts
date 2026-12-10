@@ -81,16 +81,16 @@ describe('calculateNextSrs', () => {
 
     const g1 = calculateNextSrs(base, 'good', now);
     assert.equal(g1.box, 2);
-    assert.equal(g1.interval_days, 1);
+    assert.equal(g1.interval_days, 3);
     assert.equal(g1.status, 'learning');
 
     const g2 = calculateNextSrs(g1, 'good', now);
     assert.equal(g2.box, 3);
-    assert.equal(g2.interval_days, 2.5);
+    assert.equal(g2.interval_days, 7.5);
 
     const h = calculateNextSrs(g2, 'hard', now);
     assert.equal(h.box, 3);
-    assert.equal(h.interval_days, 3);
+    assert.equal(h.interval_days, 9);
 
     const a = calculateNextSrs(h, 'again', now);
     assert.equal(a.box, 1);

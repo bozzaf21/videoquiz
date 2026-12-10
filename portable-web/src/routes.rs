@@ -1,6 +1,6 @@
 use axum::{
     extract::{Path, Query, State},
-    http::{header, StatusCode, Uri},
+    http::{header, HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -10,11 +10,12 @@ use rusqlite::{params, OptionalExtension};
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use crate::db::SharedState;
+use crate::db::{seed_user_sample_videos, SharedState};
 use crate::srs::{calculate_next_srs, SrsState};
 use crate::youtube::{
     extract_youtube_id, fetch_youtube_metadata, fetch_youtube_transcript, parse_subtitles,
@@ -37,12 +38,18 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/bye", post(bye))
         .route("/api/update/check", get(check_update))
         .route("/api/update/apply", post(apply_update))
+        .route("/api/auth/me", get(auth_me))
+        .route("/api/auth/register", post(auth_register))
+        .route("/api/auth/login", post(auth_login))
+        .route("/api/auth/logout", post(auth_logout))
         .route("/api/settings", get(get_settings).post(save_settings))
         .route("/api/videos", get(list_videos))
         .route("/api/videos/import", post(import_video))
         .route("/api/videos/{id}", get(get_video).delete(delete_video))
         .route("/api/lookup", get(lookup_word))
         .route("/api/lookup/translate", get(translate_sentence))
+        .route("/api/lookup/deep", post(deep_lookup))
+        .route("/api/lookup/deep/recent", get(deep_lookup_recent))
         .route("/api/vocab/review", get(review_vocab))
         .route("/api/vocab", get(list_vocab).post(save_vocab))
         .route("/api/vocab/{id}/review", post(submit_vocab_review))
@@ -125,7 +132,12 @@ async fn fetch_latest_release(http: &reqwest::Client) -> Option<ReleaseInfo> {
         .and_then(|arr| {
             arr.iter().find_map(|a| {
                 let name = a.get("name").and_then(|n| n.as_str()).unwrap_or("");
-                if name.eq_ignore_ascii_case("echoline.exe") {
+                let expected = if cfg!(target_os = "windows") {
+                    "echoline.exe"
+                } else {
+                    "echoline-linux-armv7"
+                };
+                if name.eq_ignore_ascii_case(expected) {
                     a.get("browser_download_url").and_then(|u| u.as_str()).map(str::to_string)
                 } else {
                     None
@@ -219,9 +231,234 @@ async fn apply_update(State(state): State<SharedState>) -> Result<Json<Value>, A
     Ok(Json(json!({ "updated": true, "version": rel.latest_version })))
 }
 
-async fn get_settings(State(state): State<SharedState>) -> Json<Value> {
-    let key = state.gemini_api_key.lock().map(|k| !k.is_empty()).unwrap_or(false);
-    Json(json!({ "hasGeminiKey": key }))
+struct AuthUser {
+    id: String,
+    username: String,
+    api_key: String,
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn random_hex(bytes_len: usize) -> Result<String, ApiErr> {
+    let mut buf = vec![0u8; bytes_len];
+    getrandom::getrandom(&mut buf).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(to_hex(&buf))
+}
+
+fn hash_password(password: &str, salt_hex: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(salt_hex.as_bytes());
+    digest.update(b":");
+    digest.update(password.as_bytes());
+    let mut cur = digest.finalize();
+    for _ in 0..10_000 {
+        let mut d = Sha256::new();
+        d.update(salt_hex.as_bytes());
+        d.update(cur);
+        cur = d.finalize();
+    }
+    format!("{}${}", salt_hex, to_hex(&cur))
+}
+
+fn verify_password(password: &str, stored: &str) -> bool {
+    let Some((salt, _)) = stored.split_once('$') else {
+        return false;
+    };
+    let expected = hash_password(password, salt);
+    if expected.len() != stored.len() {
+        return false;
+    }
+    expected
+        .bytes()
+        .zip(stored.bytes())
+        .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+        == 0
+}
+
+fn extract_session_token(headers: &HeaderMap) -> Option<String> {
+    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+        if let Some(tok) = auth.strip_prefix("Bearer ").map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(tok.to_string());
+        }
+    }
+    let cookie_hdr = headers.get(header::COOKIE).and_then(|v| v.to_str().ok())?;
+    for part in cookie_hdr.split(';') {
+        if let Some((k, v)) = part.trim().split_once('=') {
+            if k.trim() == "echoline_session" {
+                let tok = v.trim();
+                if !tok.is_empty() {
+                    return Some(tok.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn get_session_user(state: &SharedState, headers: &HeaderMap) -> Result<Option<AuthUser>, ApiErr> {
+    let Some(token) = extract_session_token(headers) else {
+        return Ok(None);
+    };
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    db.query_row(
+        "SELECT u.id, u.username, u.api_key
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token = ?1 AND s.expires_at > datetime('now')",
+        params![token],
+        |r| {
+            Ok(AuthUser {
+                id: r.get(0)?,
+                username: r.get(1)?,
+                api_key: r.get(2)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+fn require_user(state: &SharedState, headers: &HeaderMap) -> Result<AuthUser, ApiErr> {
+    get_session_user(state, headers)?.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "Vui lòng đăng nhập để tiếp tục."))
+}
+
+fn session_cookie(token: &str, max_age_secs: i64) -> String {
+    format!(
+        "echoline_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
+        token, max_age_secs
+    )
+}
+
+#[derive(Deserialize)]
+struct AuthBody {
+    username: Option<String>,
+    password: Option<String>,
+}
+
+fn normalize_username(raw: &str) -> Option<String> {
+    let u = raw.trim().to_lowercase();
+    if u.len() < 3 || u.len() > 32 || !u.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-') {
+        return None;
+    }
+    Some(u)
+}
+
+async fn auth_me(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    match get_session_user(&state, &headers)? {
+        Some(u) => Ok(Json(json!({
+            "user": { "id": u.id, "username": u.username, "hasGeminiKey": !u.api_key.is_empty() }
+        }))),
+        None => Ok(Json(json!({ "user": null }))),
+    }
+}
+
+async fn auth_register(
+    State(state): State<SharedState>,
+    Json(body): Json<AuthBody>,
+) -> Result<Response, ApiErr> {
+    let Some(username) = normalize_username(&body.username.unwrap_or_default()) else {
+        return Err(err(StatusCode::BAD_REQUEST, "Tên đăng nhập 3–32 ký tự (chữ, số, _, ., -)."));
+    };
+    let password = body.password.unwrap_or_default();
+    if password.len() < 4 {
+        return Err(err(StatusCode::BAD_REQUEST, "Mật khẩu cần ít nhất 4 ký tự."));
+    }
+    let user_id = random_hex(16)?;
+    let salt = random_hex(16)?;
+    let pw_hash = hash_password(&password, &salt);
+    let token = random_hex(32)?;
+
+    {
+        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+        let exists: bool = db
+            .query_row("SELECT EXISTS(SELECT 1 FROM users WHERE username = ?1)", params![username], |r| r.get(0))
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if exists {
+            return Err(err(StatusCode::CONFLICT, "Tên đăng nhập này đã tồn tại."));
+        }
+        db.execute(
+            "INSERT INTO users (id, username, password_hash) VALUES (?1, ?2, ?3)",
+            params![user_id, username, pw_hash],
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let _ = seed_user_sample_videos(&db, &user_id);
+        db.execute(
+            "INSERT INTO sessions (token, user_id, expires_at) VALUES (?1, ?2, datetime('now', '+30 days'))",
+            params![token, user_id],
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+
+    let cookie = session_cookie(&token, 30 * 24 * 3600);
+    Ok((
+        StatusCode::CREATED,
+        [(header::SET_COOKIE, cookie)],
+        Json(json!({ "user": { "id": user_id, "username": username, "hasGeminiKey": false } })),
+    )
+        .into_response())
+}
+
+async fn auth_login(
+    State(state): State<SharedState>,
+    Json(body): Json<AuthBody>,
+) -> Result<Response, ApiErr> {
+    let Some(username) = normalize_username(&body.username.unwrap_or_default()) else {
+        return Err(err(StatusCode::BAD_REQUEST, "Tên đăng nhập hoặc mật khẩu không đúng."));
+    };
+    let password = body.password.unwrap_or_default();
+    let token = random_hex(32)?;
+
+    let (user_id, has_key) = {
+        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+        let row: Option<(String, String, String)> = db
+            .query_row(
+                "SELECT id, password_hash, api_key FROM users WHERE username = ?1",
+                params![username],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let Some((uid, pw_hash, api_key)) = row else {
+            return Err(err(StatusCode::UNAUTHORIZED, "Tên đăng nhập hoặc mật khẩu không đúng."));
+        };
+        if !verify_password(&password, &pw_hash) {
+            return Err(err(StatusCode::UNAUTHORIZED, "Tên đăng nhập hoặc mật khẩu không đúng."));
+        }
+        db.execute(
+            "INSERT INTO sessions (token, user_id, expires_at) VALUES (?1, ?2, datetime('now', '+30 days'))",
+            params![token, uid],
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        (uid, !api_key.is_empty())
+    };
+
+    let cookie = session_cookie(&token, 30 * 24 * 3600);
+    Ok((
+        StatusCode::OK,
+        [(header::SET_COOKIE, cookie)],
+        Json(json!({ "user": { "id": user_id, "username": username, "hasGeminiKey": has_key } })),
+    )
+        .into_response())
+}
+
+async fn auth_logout(State(state): State<SharedState>, headers: HeaderMap) -> Result<Response, ApiErr> {
+    if let Some(token) = extract_session_token(&headers) {
+        if let Ok(db) = state.db.lock() {
+            let _ = db.execute("DELETE FROM sessions WHERE token = ?1", params![token]);
+        }
+    }
+    Ok((
+        StatusCode::OK,
+        [(header::SET_COOKIE, session_cookie("", 0))],
+        Json(json!({ "ok": true })),
+    )
+        .into_response())
+}
+
+async fn get_settings(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    Ok(Json(json!({ "hasGeminiKey": !user.api_key.is_empty() })))
 }
 
 #[derive(Deserialize)]
@@ -230,63 +467,161 @@ struct SettingsBody {
     gemini_api_key: Option<String>,
 }
 
-async fn save_settings(
-    State(state): State<SharedState>,
-    Json(body): Json<SettingsBody>,
-) -> Result<Json<Value>, ApiErr> {
-    let clean = body.gemini_api_key.unwrap_or_default().trim().to_string();
-    if !clean.is_empty() {
-        let check_url = format!(
-            "https://generativelanguage.googleapis.com/v1beta/models?key={}",
-            urlencoding::encode(&clean)
-        );
-        let res = state
-            .http
-            .get(check_url)
-            .timeout(Duration::from_secs(8))
+fn is_groq_key(key: &str) -> bool {
+    key.trim().starts_with("gsk_")
+}
+
+async fn call_groq_json(
+    http: &reqwest::Client,
+    api_key: &str,
+    prompt: &str,
+    models: &[&str],
+    timeout_secs: u64,
+) -> Result<Value, String> {
+    let mut last_err = String::new();
+    for model in models {
+        let body = json!({
+            "model": model,
+            "messages": [{ "role": "user", "content": prompt }],
+            "response_format": { "type": "json_object" },
+            "temperature": 0.2
+        });
+        match http
+            .post("https://api.groq.com/openai/v1/chat/completions")
+            .header("Authorization", format!("Bearer {}", api_key))
+            .json(&body)
+            .timeout(Duration::from_secs(timeout_secs))
             .send()
             .await
-            .map_err(|e| err(StatusCode::BAD_REQUEST, format!("Không kết nối được tới Gemini API: {}", e)))?;
+        {
+            Ok(res) => {
+                let status = res.status();
+                if !status.is_success() {
+                    let msg = res
+                        .json::<Value>()
+                        .await
+                        .ok()
+                        .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(str::to_string))
+                        .unwrap_or_else(|| format!("HTTP {}", status));
+                    last_err = format!("{}: {}", model, msg);
+                    continue;
+                }
+                if let Ok(data) = res.json::<Value>().await {
+                    if let Some(raw_text) = data.pointer("/choices/0/message/content").and_then(|v| v.as_str()) {
+                        let trimmed = raw_text
+                            .trim()
+                            .trim_start_matches("```json")
+                            .trim_start_matches("```")
+                            .trim_end_matches("```")
+                            .trim();
+                        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                            return Ok(val);
+                        }
+                    }
+                    last_err = format!("{}: phản hồi JSON không hợp lệ", model);
+                }
+            }
+            Err(e) => {
+                last_err = format!("{}: lỗi mạng ({})", model, e);
+            }
+        }
+    }
+    Err(if last_err.is_empty() { "lỗi không xác định".into() } else { last_err })
+}
 
-        if !res.status().is_success() {
-            let status = res.status();
-            let detail = res
-                .json::<Value>()
+async fn save_settings(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<SettingsBody>,
+) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let clean = body.gemini_api_key.unwrap_or_default().trim().to_string();
+    if !clean.is_empty() {
+        if is_groq_key(&clean) {
+            let groq_res = state
+                .http
+                .get("https://api.groq.com/openai/v1/models")
+                .header("Authorization", format!("Bearer {}", clean))
+                .timeout(Duration::from_secs(8))
+                .send()
                 .await
-                .ok()
-                .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(str::to_string))
-                .unwrap_or_else(|| format!("HTTP {}", status));
-            return Err(err(
-                StatusCode::BAD_REQUEST,
-                format!("Gemini API Key không hợp lệ ({}). Hãy lấy key từ Google AI Studio (aistudio.google.com).", detail),
-            ));
+                .map_err(|e| err(StatusCode::BAD_REQUEST, format!("Không kết nối được tới Groq API: {}", e)))?;
+            if !groq_res.status().is_success() {
+                let status = groq_res.status();
+                let detail = groq_res
+                    .json::<Value>()
+                    .await
+                    .ok()
+                    .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(str::to_string))
+                    .unwrap_or_else(|| format!("HTTP {}", status));
+                return Err(err(StatusCode::BAD_REQUEST, format!("Groq API Key không hợp lệ ({}).", detail)));
+            }
+        } else {
+            let models_res = state
+                .http
+                .get("https://generativelanguage.googleapis.com/v1beta/models")
+                .header("x-goog-api-key", &clean)
+                .timeout(Duration::from_secs(8))
+                .send()
+                .await
+                .map_err(|e| err(StatusCode::BAD_REQUEST, format!("Không kết nối được tới Gemini API: {}", e)))?;
+
+            if !models_res.status().is_success() {
+                let status = models_res.status();
+                let detail = models_res
+                    .json::<Value>()
+                    .await
+                    .ok()
+                    .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(str::to_string))
+                    .unwrap_or_else(|| format!("HTTP {}", status));
+
+                let mut ok = false;
+                if clean.starts_with("AQ.") {
+                    if let Ok(vx) = state
+                        .http
+                        .post("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash-lite:generateContent")
+                        .header("x-goog-api-key", &clean)
+                        .json(&json!({ "contents": [{ "role": "user", "parts": [{ "text": "hi" }] }] }))
+                        .timeout(Duration::from_secs(10))
+                        .send()
+                        .await
+                    {
+                        ok = vx.status().is_success();
+                    }
+                }
+
+                if !ok {
+                    return Err(err(
+                        StatusCode::BAD_REQUEST,
+                        format!("Gemini API Key không hợp lệ ({}). Hãy lấy key từ Google AI Studio (aistudio.google.com).", detail),
+                    ));
+                }
+            }
         }
     }
 
-    if let Ok(mut guard) = state.gemini_api_key.lock() {
-        *guard = clean.clone();
-    }
-    if let Some(parent) = state.settings_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    std::fs::write(&state.settings_path, json!({ "geminiApiKey": clean }).to_string())
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    db.execute("UPDATE users SET api_key = ?1 WHERE id = ?2", params![clean, user.id])
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "hasGeminiKey": !clean.is_empty() })))
 }
 
-async fn list_videos(State(state): State<SharedState>) -> Result<Json<Value>, ApiErr> {
+async fn list_videos(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
     let mut stmt = db
         .prepare(
             "SELECT v.id, v.youtube_id, v.title, v.channel, v.thumbnail_url, v.lang, v.created_at,
                 (SELECT COUNT(*) FROM segments s WHERE s.video_id = v.id) AS segment_count,
-                (SELECT COUNT(DISTINCT p.segment_idx) FROM practice_progress p WHERE p.video_id = v.id AND p.user_id = 'local' AND p.score >= 80) AS completed_count
-             FROM videos v ORDER BY v.created_at DESC, v.id DESC",
+                (SELECT COUNT(DISTINCT p.segment_idx) FROM practice_progress p WHERE p.video_id = v.id AND p.user_id = ?1 AND p.score >= 80) AS completed_count
+             FROM videos v
+             INNER JOIN user_videos uv ON uv.video_id = v.id AND uv.user_id = ?1
+             ORDER BY uv.created_at DESC, v.id DESC",
         )
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let rows = stmt
-        .query_map([], |r| {
+        .query_map(params![user.id], |r| {
             Ok(json!({
                 "id": r.get::<_, i64>(0)?,
                 "youtube_id": r.get::<_, String>(1)?,
@@ -305,7 +640,8 @@ async fn list_videos(State(state): State<SharedState>) -> Result<Json<Value>, Ap
     Ok(Json(json!({ "videos": videos })))
 }
 
-async fn get_video(State(state): State<SharedState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
+async fn get_video(State(state): State<SharedState>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     if id <= 0 {
         return Err(err(StatusCode::BAD_REQUEST, "ID video không hợp lệ."));
     }
@@ -313,8 +649,11 @@ async fn get_video(State(state): State<SharedState>, Path(id): Path<i64>) -> Res
 
     let video = db
         .query_row(
-            "SELECT id, youtube_id, title, channel, thumbnail_url, lang, created_at FROM videos WHERE id = ?1",
-            params![id],
+            "SELECT v.id, v.youtube_id, v.title, v.channel, v.thumbnail_url, v.lang, v.created_at
+             FROM videos v
+             INNER JOIN user_videos uv ON uv.video_id = v.id AND uv.user_id = ?2
+             WHERE v.id = ?1",
+            params![id, user.id],
             |r| {
                 Ok(json!({
                     "id": r.get::<_, i64>(0)?,
@@ -349,10 +688,10 @@ async fn get_video(State(state): State<SharedState>, Path(id): Path<i64>) -> Res
         .collect();
 
     let mut prog_stmt = db
-        .prepare("SELECT segment_idx, mode, score, updated_at FROM practice_progress WHERE video_id = ?1 AND user_id = 'local'")
+        .prepare("SELECT segment_idx, mode, score, updated_at FROM practice_progress WHERE video_id = ?1 AND user_id = ?2")
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let progress: Vec<Value> = prog_stmt
-        .query_map(params![id], |r| {
+        .query_map(params![id, user.id], |r| {
             Ok(json!({
                 "segment_idx": r.get::<_, i64>(0)?,
                 "mode": r.get::<_, String>(1)?,
@@ -378,8 +717,10 @@ struct ImportBody {
 
 async fn import_video(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Json(body): Json<ImportBody>,
 ) -> Result<(StatusCode, Json<Value>), ApiErr> {
+    let user = require_user(&state, &headers)?;
     let raw_url = body.url.unwrap_or_default();
     if raw_url.trim().is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Vui lòng nhập link hoặc ID YouTube."));
@@ -414,8 +755,13 @@ async fn import_video(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     };
 
-    if let Some((_id, vid_json)) = &existing_video {
+    if let Some((id, vid_json)) = &existing_video {
         if sub_text.trim().is_empty() {
+            let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+            let _ = db.execute(
+                "INSERT OR IGNORE INTO user_videos (user_id, video_id) VALUES (?1, ?2)",
+                params![user.id, id],
+            );
             return Ok((StatusCode::OK, Json(json!({ "video": vid_json, "alreadyExists": true }))));
         }
     }
@@ -473,6 +819,11 @@ async fn import_video(
         )
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     }
+    tx.execute(
+        "INSERT OR IGNORE INTO user_videos (user_id, video_id) VALUES (?1, ?2)",
+        params![user.id, vid_id],
+    )
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     tx.commit().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let video = db
@@ -499,14 +850,23 @@ async fn import_video(
     ))
 }
 
-async fn delete_video(State(state): State<SharedState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
+async fn delete_video(State(state): State<SharedState>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     if id <= 0 {
         return Err(err(StatusCode::BAD_REQUEST, "ID video không hợp lệ."));
     }
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
     let changes = db
-        .execute("DELETE FROM videos WHERE id = ?1", params![id])
+        .execute("DELETE FROM user_videos WHERE user_id = ?1 AND video_id = ?2", params![user.id, id])
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if changes > 0 {
+        let refs: i64 = db
+            .query_row("SELECT COUNT(*) FROM user_videos WHERE video_id = ?1", params![id], |r| r.get(0))
+            .unwrap_or(1);
+        if refs == 0 {
+            let _ = db.execute("DELETE FROM videos WHERE id = ?1", params![id]);
+        }
+    }
     if changes == 0 {
         return Err(err(StatusCode::NOT_FOUND, "Không tìm thấy video."));
     }
@@ -537,7 +897,7 @@ struct LookupResult {
 
 async fn fetch_dict(http: &reqwest::Client, word: &str) -> (String, String, String, Vec<DefinitionItem>) {
     let url = format!("https://api.dictionaryapi.dev/api/v2/entries/en/{}", urlencoding::encode(word));
-    let Ok(res) = http.get(url).timeout(Duration::from_secs(5)).send().await else {
+    let Ok(res) = http.get(url).timeout(Duration::from_secs(2)).send().await else {
         return (String::new(), String::new(), String::new(), vec![]);
     };
     if !res.status().is_success() {
@@ -646,51 +1006,105 @@ async fn translate_google(http: &reqwest::Client, text: &str) -> String {
     String::new()
 }
 
+fn gemini_generate_urls(api_key: &str, model: &str) -> Vec<String> {
+    let ai_studio = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+        model
+    );
+    if api_key.starts_with("AQ.") {
+        vec![
+            ai_studio,
+            format!(
+                "https://aiplatform.googleapis.com/v1/publishers/google/models/{}:generateContent",
+                model
+            ),
+        ]
+    } else {
+        vec![ai_studio]
+    }
+}
+
+fn gemini_request_body(prompt: &str, model: &str, temperature: f64) -> Value {
+    let mut cfg = json!({
+        "responseMimeType": "application/json",
+        "temperature": temperature
+    });
+    if model.starts_with("gemini-2.5") {
+        if let Some(obj) = cfg.as_object_mut() {
+            obj.insert("thinkingConfig".into(), json!({ "thinkingBudget": 0 }));
+        }
+    }
+    json!({
+        "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
+        "generationConfig": cfg
+    })
+}
+
+const GROQ_TRANSLATE_MODELS: &[&str] = &[
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+];
+
 async fn lookup_gemini(http: &reqwest::Client, api_key: &str, word: &str, sentence: &str) -> Option<Value> {
     if api_key.is_empty() {
         return None;
     }
     let prompt = if !sentence.is_empty() {
         format!(
-            "You are an English-Vietnamese dictionary for language learners.\nTarget word: \"{}\"\nContext sentence: \"{}\"\n\nReturn JSON only:\n- \"phonetic\": IPA transcription of \"{}\"\n- \"partOfSpeech\": part of speech in this context\n- \"viMeaning\": concise, natural Vietnamese meaning of \"{}\" in this exact context\n- \"definitionEn\": one clear, modern English definition matching this context\n- \"sentenceTranslation\": natural Vietnamese translation of the full context sentence",
+            "You are an English-Vietnamese dictionary for Vietnamese learners of English.\nTarget word: \"{}\"\nContext sentence: \"{}\"\nRules:\n- Use simple, clear, everyday Vietnamese that is easy to understand and easy to learn.\n- Stay faithful and close to the original meaning and structure so learners can map English to Vietnamese easily.\n- Translate idioms/slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing.\n\nReturn JSON only:\n- \"phonetic\": IPA transcription of \"{}\"\n- \"partOfSpeech\": part of speech in this context\n- \"viMeaning\": short, clear, direct Vietnamese meaning (1-4 words) of \"{}\" in this exact context\n- \"definitionEn\": one short, simple English definition matching this context\n- \"sentenceTranslation\": clear, faithful, easy-to-understand Vietnamese translation of the full context sentence",
             word, sentence, word, word
         )
     } else {
         format!(
-            "You are an English-Vietnamese dictionary.\nTarget word: \"{}\"\nReturn JSON only with fields: \"phonetic\", \"partOfSpeech\", \"viMeaning\", \"definitionEn\".",
+            "You are an English-Vietnamese dictionary for Vietnamese learners.\nTarget word: \"{}\"\nReturn JSON only with fields: \"phonetic\", \"partOfSpeech\", \"viMeaning\" (short, clear, everyday Vietnamese meaning), \"definitionEn\" (short, simple English definition).",
             word
         )
     };
 
+    if is_groq_key(api_key) {
+        return call_groq_json(
+            http,
+            api_key,
+            &prompt,
+            GROQ_TRANSLATE_MODELS,
+            10,
+        )
+        .await
+        .ok();
+    }
+
     for model in [
+        "gemini-3.1-flash-lite-preview",
+        "gemini-2.5-flash-lite",
         "gemini-2.5-flash",
         "gemini-2.0-flash",
-        "gemini-3.1-flash-lite-preview",
         "gemini-flash-latest",
     ] {
-        let url = format!(
-            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-            model,
-            urlencoding::encode(api_key)
-        );
-        let body = json!({
-            "contents": [{ "parts": [{ "text": prompt }] }],
-            "generationConfig": { "responseMimeType": "application/json", "temperature": 0.2 }
-        });
-        if let Ok(res) = http.post(url).json(&body).timeout(Duration::from_secs(15)).send().await {
-            if !res.status().is_success() {
-                continue;
-            }
-            if let Ok(data) = res.json::<Value>().await {
-                if let Some(raw_text) = data.pointer("/candidates/0/content/parts/0/text").and_then(|v| v.as_str()) {
-                    let trimmed = raw_text
-                        .trim()
-                        .trim_start_matches("```json")
-                        .trim_start_matches("```")
-                        .trim_end_matches("```")
-                        .trim();
-                    if let Ok(parsed) = serde_json::from_str::<Value>(trimmed) {
-                        return Some(parsed);
+        let body = gemini_request_body(&prompt, model, 0.2);
+        for url in gemini_generate_urls(api_key, model) {
+            if let Ok(res) = http
+                .post(url)
+                .header("x-goog-api-key", api_key)
+                .json(&body)
+                .timeout(Duration::from_secs(6))
+                .send()
+                .await
+            {
+                if !res.status().is_success() {
+                    continue;
+                }
+                if let Ok(data) = res.json::<Value>().await {
+                    if let Some(raw_text) = data.pointer("/candidates/0/content/parts/0/text").and_then(|v| v.as_str()) {
+                        let trimmed = raw_text
+                            .trim()
+                            .trim_start_matches("```json")
+                            .trim_start_matches("```")
+                            .trim_end_matches("```")
+                            .trim();
+                        if let Ok(parsed) = serde_json::from_str::<Value>(trimmed) {
+                            return Some(parsed);
+                        }
                     }
                 }
             }
@@ -699,15 +1113,98 @@ async fn lookup_gemini(http: &reqwest::Client, api_key: &str, word: &str, senten
     None
 }
 
+async fn translate_with_gemini(http: &reqwest::Client, api_key: &str, text: &str) -> String {
+    if api_key.is_empty() {
+        return String::new();
+    }
+    let prompt = format!(
+        "Translate this English sentence into simple, clear, everyday Vietnamese for language learners.\nRules:\n- Stay faithful and close to the original meaning so learners can easily map English to Vietnamese.\n- Translate idioms and slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing or stiff Sino-Vietnamese.\nReturn JSON only: {{\"translation\": \"...\"}}.\nSentence: \"{}\"",
+        text
+    );
+    if is_groq_key(api_key) {
+        if let Ok(val) = call_groq_json(
+            http,
+            api_key,
+            &prompt,
+            GROQ_TRANSLATE_MODELS,
+            10,
+        )
+        .await
+        {
+            if let Some(t) = val.get("translation").and_then(|v| v.as_str()) {
+                let clean = t.trim().to_string();
+                if !clean.is_empty() {
+                    return clean;
+                }
+            }
+        }
+        return String::new();
+    }
+    for model in [
+        "gemini-3.1-flash-lite-preview",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+    ] {
+        let body = gemini_request_body(&prompt, model, 0.2);
+        for url in gemini_generate_urls(api_key, model) {
+            if let Ok(res) = http
+                .post(url)
+                .header("x-goog-api-key", api_key)
+                .json(&body)
+                .timeout(Duration::from_secs(6))
+                .send()
+                .await
+            {
+                if !res.status().is_success() {
+                    continue;
+                }
+                if let Ok(data) = res.json::<Value>().await {
+                    if let Some(raw_text) = data.pointer("/candidates/0/content/parts/0/text").and_then(|v| v.as_str()) {
+                        let trimmed = raw_text
+                            .trim()
+                            .trim_start_matches("```json")
+                            .trim_start_matches("```")
+                            .trim_end_matches("```")
+                            .trim();
+                        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                            if let Some(t) = val.get("translation").and_then(|v| v.as_str()) {
+                                let clean = t.trim().to_string();
+                                if !clean.is_empty() {
+                                    return clean;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    String::new()
+}
+
 async fn translate_sentence(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     let text = q.get("text").map(|s| s.trim()).unwrap_or("");
     if text.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Thiếu câu cần dịch."));
     }
-    let cache_key = format!("tr:vi:{}", text);
+    let use_gemini = q.get("mode").map(|m| m == "gemini").unwrap_or(false);
+    let api_key = if use_gemini {
+        user.api_key
+    } else {
+        String::new()
+    };
+    let cache_key = if !api_key.is_empty() {
+        format!("tr:ai4:vi:{}", text)
+    } else {
+        format!("tr:vi:{}", text)
+    };
+
     if let Ok(db) = state.db.lock() {
         if let Ok(Some(cached)) = db
             .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![cache_key], |r| r.get::<_, String>(0))
@@ -716,8 +1213,20 @@ async fn translate_sentence(
             return Ok(Json(json!({ "translation": cached })));
         }
     }
-    let translation = translate_google(&state.http, text).await;
-    if !translation.is_empty() {
+
+    let (translation, should_cache) = if !api_key.is_empty() {
+        let g = translate_with_gemini(&state.http, &api_key, text).await;
+        if !g.is_empty() {
+            (g, true)
+        } else {
+            (translate_google(&state.http, text).await, false)
+        }
+    } else {
+        let gt = translate_google(&state.http, text).await;
+        (gt, true)
+    };
+
+    if should_cache && !translation.is_empty() {
         if let Ok(db) = state.db.lock() {
             let _ = db.execute(
                 "INSERT INTO lookup_cache (word, payload) VALUES (?1, ?2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload",
@@ -728,10 +1237,271 @@ async fn translate_sentence(
     Ok(Json(json!({ "translation": translation })))
 }
 
+fn normalize_deep_term(raw: &str) -> Option<String> {
+    let cleaned = raw
+        .replace(['\u{2019}', '\u{2018}'], "'")
+        .to_lowercase();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() || collapsed.len() > 40 {
+        return None;
+    }
+    if collapsed.split(' ').count() > 4 {
+        return None;
+    }
+    let bytes = collapsed.as_bytes();
+    if !bytes.first()?.is_ascii_lowercase() || !bytes.last()?.is_ascii_lowercase() {
+        return None;
+    }
+    if !collapsed
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c == '\'' || c == '-' || c == ' ')
+    {
+        return None;
+    }
+    Some(collapsed)
+}
+
+#[derive(Deserialize)]
+struct DeepLookupBody {
+    term: Option<String>,
+}
+
+async fn deep_lookup_recent(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    let _user = require_user(&state, &headers)?;
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    let mut stmt = db
+        .prepare("SELECT word, payload FROM lookup_cache WHERE word LIKE 'deep:v1:%' ORDER BY updated_at DESC LIMIT 20")
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let items: Vec<Value> = stmt
+        .query_map([], |r| {
+            let key: String = r.get(0)?;
+            let payload: String = r.get(1)?;
+            Ok((key, payload))
+        })
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .filter_map(Result::ok)
+        .filter_map(|(k, p)| {
+            let term = k.strip_prefix("deep:v1:")?.to_string();
+            let result = serde_json::from_str::<Value>(&p).ok()?;
+            Some(json!({ "term": term, "result": result }))
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+async fn deep_lookup(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<DeepLookupBody>,
+) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let raw = body.term.unwrap_or_default();
+    let Some(term) = normalize_deep_term(&raw) else {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "code": "invalid",
+                "error": "Chỉ nhập một từ hoặc cụm từ tiếng Anh, tối đa 4 chữ."
+            })),
+        ));
+    };
+
+    let cache_key = format!("deep:v1:{}", term);
+    if let Ok(db) = state.db.lock() {
+        if let Ok(Some(cached)) = db
+            .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![cache_key], |r| r.get::<_, String>(0))
+            .optional()
+        {
+            if let Ok(parsed) = serde_json::from_str::<Value>(&cached) {
+                return Ok(Json(json!({ "ok": true, "cached": true, "result": parsed })));
+            }
+        }
+    }
+
+    let api_key = user.api_key;
+    if api_key.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "ok": false,
+                "code": "no_key",
+                "error": "Cần nhập Gemini API Key trong Cài đặt (biểu tượng bánh răng) để dùng Tra cứu IELTS."
+            })),
+        ));
+    }
+
+    let prompt = format!(
+        r#"You are an expert IELTS English-Vietnamese vocabulary tutor for Vietnamese learners.
+Analyze the English word or phrase: "{term}"
+
+First check if "{term}" is a real English word or common English phrase/collocation/idiom.
+- If it is misspelled or not a real English word/phrase, return JSON with "valid": false, "suggestions": [up to 5 closest valid English spellings], and empty strings/arrays for all other fields.
+- If it is valid, return JSON with "valid": true, "suggestions": [], and fill ALL fields in natural, concise Vietnamese (except English examples, IPA, pos, level, definition, family, collocations, phrase/word, wrong/right, pattern):
+{{
+  "valid": true,
+  "suggestions": [],
+  "term": "{term}",
+  "ipa": "/.../",
+  "pos": "verb | noun | adjective | adverb | phrase | ...",
+  "level": "A1 | A2 | B1 | B2 | C1 | C2",
+  "meaning": "nghĩa tiếng Việt ngắn gọn, rõ ràng",
+  "definition": "Clear, concise English definition.",
+  "family": ["word (n)", "word (adj)"],
+  "collocations": ["collocation 1", "collocation 2", "collocation 3", "collocation 4"],
+  "usage": [
+    {{ "part": "task1", "sentence": "IELTS Writing Task 1 example or empty string if unsuitable", "note": "Ghi chú tiếng Việt cách dùng hoặc lý do ít hợp Task 1" }},
+    {{ "part": "task2", "sentence": "Band 7.5+ IELTS Writing Task 2 sentence", "note": "Ghi chú tiếng Việt cách ghi điểm trong Task 2" }},
+    {{ "part": "speaking", "sentence": "Natural IELTS Speaking sentence", "note": "Ghi chú tiếng Việt cách dùng khi nói" }}
+  ],
+  "paraphrases": [{{ "phrase": "synonym", "note": "Sắc thái nghĩa bằng tiếng Việt" }}],
+  "antonyms": [{{ "word": "antonym", "note": "Giải thích ngắn bằng tiếng Việt" }}],
+  "contexts": [{{ "label": "Tên ngữ cảnh", "note": "Ghi chú tiếng Việt", "example": "English example or empty string" }}],
+  "topics": ["Chủ đề IELTS 1", "Chủ đề IELTS 2", "Chủ đề IELTS 3"],
+  "mistakes": [{{ "wrong": "Common Vietnamese learner mistake", "right": "Corrected sentence", "why": "Giải thích lỗi bằng tiếng Việt" }}],
+  "samples": [{{ "sentence": "Band 8.0+ sentence", "why": "Giải thích vì sao câu này hay bằng tiếng Việt" }}],
+  "pronunciation": {{
+    "stress": "Giải thích trọng âm bằng tiếng Việt",
+    "tips": ["Mẹo phát âm 1 cho người Việt", "Mẹo phát âm 2"],
+    "practice": "One English practice sentence containing the term."
+  }},
+  "grammar": [{{ "pattern": "grammatical pattern", "example": "English example", "note": "Ghi chú tiếng Việt" }}]
+}}
+Keep every Vietnamese note concise (1 short sentence). Return strictly valid JSON only."#
+    );
+
+    let mut parsed_opt: Option<Value> = None;
+    let mut last_err = String::new();
+    if is_groq_key(&api_key) {
+        match call_groq_json(
+            &state.http,
+            &api_key,
+            &prompt,
+            GROQ_TRANSLATE_MODELS,
+            25,
+        )
+        .await
+        {
+            Ok(val) if val.is_object() => {
+                parsed_opt = Some(val);
+            }
+            Ok(_) => {
+                last_err = "Groq: JSON không phải object".into();
+            }
+            Err(e) => {
+                last_err = format!("Groq ({})", e);
+            }
+        }
+    } else {
+        'models: for model in [
+        "gemini-3.1-flash-lite-preview",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-flash-latest",
+    ] {
+        let req_body = gemini_request_body(&prompt, model, 0.25);
+        for url in gemini_generate_urls(&api_key, model) {
+            match state
+                .http
+                .post(url)
+                .header("x-goog-api-key", &api_key)
+                .json(&req_body)
+                .timeout(Duration::from_secs(45))
+                .send()
+                .await
+            {
+                Ok(res) => {
+                    let status = res.status();
+                    if !status.is_success() {
+                        let msg = res
+                            .json::<Value>()
+                            .await
+                            .ok()
+                            .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()).map(str::to_string))
+                            .unwrap_or_else(|| format!("HTTP {}", status));
+                        last_err = format!("{}: {}", model, msg);
+                        continue;
+                    }
+                    match res.json::<Value>().await {
+                        Ok(data) => {
+                            if let Some(raw_text) = data.pointer("/candidates/0/content/parts/0/text").and_then(|v| v.as_str()) {
+                                let trimmed = raw_text
+                                    .trim()
+                                    .trim_start_matches("```json")
+                                    .trim_start_matches("```")
+                                    .trim_end_matches("```")
+                                    .trim();
+                                match serde_json::from_str::<Value>(trimmed) {
+                                    Ok(Value::Array(mut arr)) if !arr.is_empty() => {
+                                        parsed_opt = Some(arr.remove(0));
+                                        break 'models;
+                                    }
+                                    Ok(val) if val.is_object() => {
+                                        parsed_opt = Some(val);
+                                        break 'models;
+                                    }
+                                    Ok(_) => {
+                                        last_err = format!("{}: JSON không phải object", model);
+                                    }
+                                    Err(e) => {
+                                        last_err = format!("{}: lỗi parse JSON ({})", model, e);
+                                    }
+                                }
+                            } else {
+                                last_err = format!("{}: phản hồi không có text", model);
+                            }
+                        }
+                        Err(e) => {
+                            last_err = format!("{}: lỗi đọc phản hồi ({})", model, e);
+                        }
+                    }
+                }
+                Err(e) => {
+                    last_err = format!("{}: lỗi mạng ({})", model, e);
+                }
+            }
+        }
+    }
+    }
+
+    let Some(parsed) = parsed_opt else {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            Json(json!({
+                "ok": false,
+                "code": "failed",
+                "error": format!("Không gọi được Gemini API ({}).", if last_err.is_empty() { "lỗi không xác định" } else { &last_err })
+            })),
+        ));
+    };
+
+    if parsed.get("valid").and_then(|v| v.as_bool()) == Some(false) {
+        let suggestions = parsed.get("suggestions").cloned().unwrap_or_else(|| json!([]));
+        return Ok(Json(json!({
+            "ok": false,
+            "code": "not_word",
+            "suggestions": suggestions,
+            "error": "Chưa tìm thấy từ này. Hãy kiểm tra lại chính tả."
+        })));
+    }
+
+    if let Ok(db) = state.db.lock() {
+        let _ = db.execute(
+            "INSERT INTO lookup_cache (word, payload, updated_at) VALUES (?1, ?2, datetime('now')) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload, updated_at = datetime('now')",
+            params![cache_key, parsed.to_string()],
+        );
+    }
+
+    Ok(Json(json!({ "ok": true, "cached": false, "result": parsed })))
+}
+
 async fn lookup_word(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     let raw_word = q.get("word").map(String::as_str).unwrap_or("");
     let sentence = q.get("sentence").map(|s| s.trim()).unwrap_or("");
     let word = raw_word
@@ -744,10 +1514,10 @@ async fn lookup_word(
         return Err(err(StatusCode::BAD_REQUEST, "Thiếu từ cần tra."));
     }
 
-    let api_key = state.gemini_api_key.lock().map(|k| k.clone()).unwrap_or_default();
+    let api_key = user.api_key;
     let has_gemini = !api_key.is_empty();
     let cache_key = if has_gemini {
-        format!("gemini:v1:{}::{}", word, sentence)
+        format!("gemini:v4:{}::{}", word, sentence)
     } else {
         word.clone()
     };
@@ -761,10 +1531,24 @@ async fn lookup_word(
 
     if let Some(payload) = cached {
         if let Ok(mut parsed) = serde_json::from_str::<LookupResult>(&payload) {
-            if !sentence.is_empty() && parsed.sentence_translation.as_deref().unwrap_or("").is_empty() {
-                let tr = translate_google(&state.http, sentence).await;
-                if !tr.is_empty() {
-                    parsed.sentence_translation = Some(tr);
+            if !sentence.is_empty() {
+                if has_gemini {
+                    if let Ok(db) = state.db.lock() {
+                        if let Ok(Some(shared_tr)) = db
+                            .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![format!("tr:ai4:vi:{}", sentence)], |r| r.get::<_, String>(0))
+                            .optional()
+                        {
+                            if !shared_tr.is_empty() {
+                                parsed.sentence_translation = Some(shared_tr);
+                            }
+                        }
+                    }
+                }
+                if parsed.sentence_translation.as_deref().unwrap_or("").is_empty() {
+                    let tr = translate_google(&state.http, sentence).await;
+                    if !tr.is_empty() {
+                        parsed.sentence_translation = Some(tr);
+                    }
                 }
             }
             return Ok(Json(serde_json::to_value(parsed).unwrap()));
@@ -792,6 +1576,29 @@ async fn lookup_word(
             }
             definitions.push(d);
         }
+        let mut sentence_translation = g
+            .get("sentenceTranslation")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        if !sentence.is_empty() {
+            let shared_key = format!("tr:ai4:vi:{}", sentence);
+            if let Ok(db) = state.db.lock() {
+                if let Ok(Some(existing)) = db
+                    .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![shared_key], |r| r.get::<_, String>(0))
+                    .optional()
+                {
+                    if !existing.is_empty() {
+                        sentence_translation = Some(existing);
+                    }
+                } else if let Some(ref tr) = sentence_translation {
+                    let _ = db.execute(
+                        "INSERT INTO lookup_cache (word, payload) VALUES (?1, ?2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload",
+                        params![shared_key, tr],
+                    );
+                }
+            }
+        }
         let result = LookupResult {
             word: word.clone(),
             phonetic: g.get("phonetic").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or(dict.0),
@@ -799,7 +1606,7 @@ async fn lookup_word(
             part_of_speech: if !g_pos.is_empty() { g_pos } else { dict.2 },
             definitions,
             vi_meaning: g.get("viMeaning").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-            sentence_translation: g.get("sentenceTranslation").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string),
+            sentence_translation,
         };
         if let Ok(db) = state.db.lock() {
             let _ = db.execute(
@@ -868,18 +1675,19 @@ fn row_to_vocab(r: &rusqlite::Row) -> rusqlite::Result<Value> {
 
 const VOCAB_SELECT: &str = "SELECT v.id, v.user_id, v.word, v.phonetic, v.part_of_speech, v.meaning, v.vi_meaning, v.audio_url, v.example_sentence, v.video_id, v.timestamp_start, v.timestamp_end, v.status, v.box, v.interval_days, v.ease_factor, v.last_reviewed, v.next_review, v.repetition_count, v.created_at, vid.title AS video_title, vid.youtube_id AS youtube_id FROM vocab_items v LEFT JOIN videos vid ON vid.id = v.video_id";
 
-async fn review_vocab(State(state): State<SharedState>) -> Result<Json<Value>, ApiErr> {
+async fn review_vocab(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     let now_iso = Utc::now().to_rfc3339();
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
 
     let mut due_stmt = db
         .prepare(&format!(
-            "{} WHERE v.user_id = 'local' AND v.next_review IS NOT NULL AND v.next_review <= ?1 AND v.status != 'mastered' ORDER BY v.next_review ASC LIMIT 20",
+            "{} WHERE v.user_id = ?1 AND v.next_review IS NOT NULL AND v.next_review <= ?2 AND v.status != 'mastered' ORDER BY v.next_review ASC LIMIT 20",
             VOCAB_SELECT
         ))
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let due_items: Vec<Value> = due_stmt
-        .query_map(params![now_iso], row_to_vocab)
+        .query_map(params![user.id, now_iso], row_to_vocab)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .filter_map(Result::ok)
         .collect();
@@ -891,12 +1699,12 @@ async fn review_vocab(State(state): State<SharedState>) -> Result<Json<Value>, A
     if new_limit > 0 {
         let mut new_stmt = db
             .prepare(&format!(
-                "{} WHERE v.user_id = 'local' AND v.status = 'new' AND v.next_review IS NULL ORDER BY v.created_at DESC, v.id DESC LIMIT ?1",
+                "{} WHERE v.user_id = ?1 AND v.status = 'new' AND v.next_review IS NULL ORDER BY v.created_at DESC, v.id DESC LIMIT ?2",
                 VOCAB_SELECT
             ))
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         new_items = new_stmt
-            .query_map(params![new_limit as i64], row_to_vocab)
+            .query_map(params![user.id, new_limit as i64], row_to_vocab)
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
             .filter_map(Result::ok)
             .collect();
@@ -907,8 +1715,8 @@ async fn review_vocab(State(state): State<SharedState>) -> Result<Json<Value>, A
             "SELECT
                COALESCE(SUM(CASE WHEN next_review IS NOT NULL AND next_review <= ?1 AND status != 'mastered' THEN 1 ELSE 0 END), 0),
                COALESCE(SUM(CASE WHEN status = 'new' AND next_review IS NULL THEN 1 ELSE 0 END), 0)
-             FROM vocab_items WHERE user_id = 'local'",
-            params![now_iso],
+             FROM vocab_items WHERE user_id = ?2",
+            params![now_iso, user.id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap_or((0, 0));
@@ -961,15 +1769,17 @@ async fn review_vocab(State(state): State<SharedState>) -> Result<Json<Value>, A
 
 async fn list_vocab(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     let status = q.get("status").map(String::as_str).unwrap_or("");
     let search = q.get("q").map(|s| s.trim().to_lowercase()).unwrap_or_default();
     let valid_status = matches!(status, "new" | "learning" | "mastered");
 
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
-    let mut sql = format!("{} WHERE v.user_id = 'local'", VOCAB_SELECT);
-    let mut args: Vec<String> = Vec::new();
+    let mut sql = format!("{} WHERE v.user_id = ?1", VOCAB_SELECT);
+    let mut args: Vec<String> = vec![user.id];
     if valid_status {
         args.push(status.to_string());
         sql.push_str(&format!(" AND v.status = ?{}", args.len()));
@@ -1009,8 +1819,10 @@ struct SaveVocabBody {
 
 async fn save_vocab(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Json(body): Json<SaveVocabBody>,
 ) -> Result<(StatusCode, Json<Value>), ApiErr> {
+    let user = require_user(&state, &headers)?;
     let word = body.word.unwrap_or_default().trim().to_lowercase();
     if word.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Thiếu từ vựng."));
@@ -1018,7 +1830,7 @@ async fn save_vocab(
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
     db.execute(
         "INSERT INTO vocab_items (user_id, word, phonetic, part_of_speech, meaning, vi_meaning, audio_url, example_sentence, video_id, timestamp_start, timestamp_end)
-         VALUES ('local', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         VALUES (?11, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(user_id, word) DO UPDATE SET
            phonetic = CASE WHEN excluded.phonetic != '' THEN excluded.phonetic ELSE vocab_items.phonetic END,
            part_of_speech = CASE WHEN excluded.part_of_speech != '' THEN excluded.part_of_speech ELSE vocab_items.part_of_speech END,
@@ -1039,15 +1851,16 @@ async fn save_vocab(
             body.example_sentence.unwrap_or_default(),
             body.video_id,
             body.timestamp_start,
-            body.timestamp_end
+            body.timestamp_end,
+            user.id
         ],
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let item = db
         .query_row(
-            &format!("{} WHERE v.user_id = 'local' AND v.word = ?1", VOCAB_SELECT),
-            params![word],
+            &format!("{} WHERE v.user_id = ?1 AND v.word = ?2", VOCAB_SELECT),
+            params![user.id, word],
             row_to_vocab,
         )
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -1062,22 +1875,24 @@ struct ReviewBody {
 
 async fn submit_vocab_review(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(body): Json<ReviewBody>,
 ) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     if id <= 0 {
         return Err(err(StatusCode::BAD_REQUEST, "ID không hợp lệ."));
     }
     let rating = body.rating.unwrap_or_default();
-    if !matches!(rating.as_str(), "again" | "hard" | "good") {
-        return Err(err(StatusCode::BAD_REQUEST, "Đánh giá phải là again, hard hoặc good."));
+    if !matches!(rating.as_str(), "again" | "hard" | "good" | "easy") {
+        return Err(err(StatusCode::BAD_REQUEST, "Đánh giá phải là again, hard, good hoặc easy."));
     }
 
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
     let current = db
         .query_row(
-            "SELECT status, box, interval_days, ease_factor, repetition_count FROM vocab_items WHERE id = ?1 AND user_id = 'local'",
-            params![id],
+            "SELECT status, box, interval_days, ease_factor, repetition_count FROM vocab_items WHERE id = ?1 AND user_id = ?2",
+            params![id, user.id],
             |r| {
                 Ok(SrsState {
                     status: r.get(0)?,
@@ -1094,7 +1909,7 @@ async fn submit_vocab_review(
 
     let updated = calculate_next_srs(&current, &rating);
     db.execute(
-        "UPDATE vocab_items SET status = ?1, box = ?2, interval_days = ?3, ease_factor = ?4, repetition_count = ?5, last_reviewed = ?6, next_review = ?7 WHERE id = ?8 AND user_id = 'local'",
+        "UPDATE vocab_items SET status = ?1, box = ?2, interval_days = ?3, ease_factor = ?4, repetition_count = ?5, last_reviewed = ?6, next_review = ?7 WHERE id = ?8 AND user_id = ?9",
         params![
             updated.status,
             updated.box_num,
@@ -1103,13 +1918,14 @@ async fn submit_vocab_review(
             updated.repetition_count,
             updated.last_reviewed,
             updated.next_review,
-            id
+            id,
+            user.id
         ],
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let item = db
-        .query_row(&format!("{} WHERE v.id = ?1 AND v.user_id = 'local'", VOCAB_SELECT), params![id], row_to_vocab)
+        .query_row(&format!("{} WHERE v.id = ?1 AND v.user_id = ?2", VOCAB_SELECT), params![id, user.id], row_to_vocab)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(json!({ "item": item })))
@@ -1122,9 +1938,11 @@ struct PatchVocabBody {
 
 async fn patch_vocab(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(body): Json<PatchVocabBody>,
 ) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     if id <= 0 {
         return Err(err(StatusCode::BAD_REQUEST, "ID không hợp lệ."));
     }
@@ -1136,16 +1954,16 @@ async fn patch_vocab(
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
     let changes = match status.as_str() {
         "new" => db.execute(
-            "UPDATE vocab_items SET status = 'new', box = 1, interval_days = 0, next_review = NULL WHERE id = ?1 AND user_id = 'local'",
-            params![id],
+            "UPDATE vocab_items SET status = 'new', box = 1, interval_days = 0, next_review = NULL WHERE id = ?1 AND user_id = ?2",
+            params![id, user.id],
         ),
         "learning" => db.execute(
-            "UPDATE vocab_items SET status = 'learning', next_review = COALESCE(next_review, ?1) WHERE id = ?2 AND user_id = 'local'",
-            params![Utc::now().to_rfc3339(), id],
+            "UPDATE vocab_items SET status = 'learning', next_review = COALESCE(next_review, ?1) WHERE id = ?2 AND user_id = ?3",
+            params![Utc::now().to_rfc3339(), id, user.id],
         ),
         _ => db.execute(
-            "UPDATE vocab_items SET status = 'mastered' WHERE id = ?1 AND user_id = 'local'",
-            params![id],
+            "UPDATE vocab_items SET status = 'mastered' WHERE id = ?1 AND user_id = ?2",
+            params![id, user.id],
         ),
     }
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -1154,18 +1972,19 @@ async fn patch_vocab(
         return Err(err(StatusCode::NOT_FOUND, "Không tìm thấy từ vựng."));
     }
     let item = db
-        .query_row(&format!("{} WHERE v.id = ?1 AND v.user_id = 'local'", VOCAB_SELECT), params![id], row_to_vocab)
+        .query_row(&format!("{} WHERE v.id = ?1 AND v.user_id = ?2", VOCAB_SELECT), params![id, user.id], row_to_vocab)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "item": item })))
 }
 
-async fn delete_vocab(State(state): State<SharedState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
+async fn delete_vocab(State(state): State<SharedState>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     if id <= 0 {
         return Err(err(StatusCode::BAD_REQUEST, "ID không hợp lệ."));
     }
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
     let changes = db
-        .execute("DELETE FROM vocab_items WHERE id = ?1 AND user_id = 'local'", params![id])
+        .execute("DELETE FROM vocab_items WHERE id = ?1 AND user_id = ?2", params![id, user.id])
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if changes == 0 {
         return Err(err(StatusCode::NOT_FOUND, "Không tìm thấy từ vựng."));
@@ -1183,8 +2002,10 @@ struct ProgressBody {
 
 async fn save_progress(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Json(body): Json<ProgressBody>,
 ) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
     let (Some(video_id), Some(segment_idx), Some(mode), Some(score)) =
         (body.video_id, body.segment_idx, body.mode, body.score)
     else {
@@ -1198,11 +2019,11 @@ async fn save_progress(
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
     db.execute(
         "INSERT INTO practice_progress (user_id, video_id, segment_idx, mode, score, updated_at)
-         VALUES ('local', ?1, ?2, ?3, ?4, ?5)
+         VALUES (?6, ?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(user_id, video_id, segment_idx, mode) DO UPDATE SET
            score = CASE WHEN practice_progress.score > excluded.score THEN practice_progress.score ELSE excluded.score END,
            updated_at = excluded.updated_at",
-        params![video_id, segment_idx, mode, clamped, now_iso],
+        params![video_id, segment_idx, mode, clamped, now_iso, user.id],
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
@@ -1212,13 +2033,52 @@ async fn save_progress(
 
 #[cfg(test)]
 mod tests {
-    use super::parse_semver;
+    use super::{gemini_generate_urls, gemini_request_body, is_groq_key, normalize_deep_term, parse_semver};
 
     #[test]
     fn test_parse_semver() {
         assert_eq!(parse_semver("v1.2.3"), Some((1, 2, 3)));
         assert_eq!(parse_semver("1.0.1"), Some((1, 0, 1)));
+        assert!(parse_semver("v1.10.0") > parse_semver("v1.2.0"));
         assert!(parse_semver("v1.0.1") > parse_semver("1.0.0"));
         assert!(parse_semver("1.0.0") == parse_semver("v1.0.0"));
+    }
+
+    #[test]
+    fn test_normalize_deep_term() {
+        assert_eq!(normalize_deep_term("  Mitigate "), Some("mitigate".into()));
+        assert_eq!(normalize_deep_term("take it easy"), Some("take it easy".into()));
+        assert_eq!(normalize_deep_term("one two three four five"), None);
+        assert_eq!(normalize_deep_term("1234"), None);
+    }
+
+    #[test]
+    fn test_gemini_routing_and_thinking_config() {
+        let aq_urls = gemini_generate_urls("AQ.testkey", "gemini-2.5-flash");
+        assert_eq!(aq_urls.len(), 2);
+        assert!(aq_urls[0].starts_with("https://generativelanguage.googleapis.com/"));
+        assert!(aq_urls[1].starts_with("https://aiplatform.googleapis.com/"));
+
+        let aiza_urls = gemini_generate_urls("AIzaTest", "gemini-2.5-flash");
+        assert_eq!(aiza_urls.len(), 1);
+        assert!(aiza_urls[0].starts_with("https://generativelanguage.googleapis.com/"));
+
+        let b25 = gemini_request_body("hi", "gemini-2.5-flash", 0.25);
+        assert_eq!(b25["generationConfig"]["thinkingConfig"]["thinkingBudget"], 0);
+        let b20 = gemini_request_body("hi", "gemini-2.0-flash", 0.25);
+        assert!(b20["generationConfig"].get("thinkingConfig").is_none());
+
+        assert!(is_groq_key("gsk_abc123"));
+        assert!(!is_groq_key("AIzaSy123"));
+    }
+
+    #[test]
+    fn test_password_hashing_and_username() {
+        let hashed = super::hash_password("secret123", "deadbeef");
+        assert!(super::verify_password("secret123", &hashed));
+        assert!(!super::verify_password("wrong", &hashed));
+        assert_eq!(super::normalize_username("  Tuan_01 ").as_deref(), Some("tuan_01"));
+        assert_eq!(super::normalize_username("ab"), None);
+        assert_eq!(super::normalize_username("bad user!"), None);
     }
 }

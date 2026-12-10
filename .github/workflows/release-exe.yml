@@ -2,6 +2,12 @@ name: Release EchoLine Portable
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - 'portable-web/**'
+      - 'client/**'
+      - '.github/workflows/release-exe.yml'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -10,7 +16,25 @@ permissions:
   contents: write
 
 jobs:
+  release-meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v1.0.${{ github.run_number }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
   build-windows:
+    needs: release-meta
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,11 +52,10 @@ jobs:
           npm --prefix client ci
           npm --prefix client run build
 
-      - name: Sync Cargo version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Sync Cargo version
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}".TrimStart('v', 'V')
+          $ver = "${{ needs.release-meta.outputs.version }}"
           $cargo = Get-Content "portable-web/Cargo.toml" -Raw
           $cargo = $cargo -replace '(?m)^version = ".*"', "version = `"$ver`""
           Set-Content "portable-web/Cargo.toml" $cargo
@@ -40,8 +63,54 @@ jobs:
       - name: Build echoline.exe
         run: cargo build --manifest-path portable-web/Cargo.toml --release
 
-      - name: Upload Release Asset
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Upload Windows Release Asset
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.release-meta.outputs.tag }}
           files: portable-web/target/release/echoline.exe
+
+  build-linux-armv7:
+    needs: release-meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ARMv7 cross-compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabihf
+
+      - name: Build client
+        run: |
+          npm --prefix client ci
+          npm --prefix client run build
+
+      - name: Sync Cargo version
+        run: |
+          VER="${{ needs.release-meta.outputs.version }}"
+          sed -i "s/^version = \".*\"/version = \"$VER\"/" portable-web/Cargo.toml
+
+      - name: Build echoline-linux-armv7
+        env:
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+          CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+        run: |
+          cargo build --manifest-path portable-web/Cargo.toml --release --target armv7-unknown-linux-gnueabihf
+          cp portable-web/target/armv7-unknown-linux-gnueabihf/release/echoline echoline-linux-armv7
+
+      - name: Upload Linux ARMv7 Release Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.release-meta.outputs.tag }}
+          files: echoline-linux-armv7

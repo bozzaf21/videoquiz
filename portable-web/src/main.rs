@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::TcpListener;
 
-use crate::db::{init_db, load_gemini_key, AppState};
+use crate::db::{init_db, AppState};
 
 fn open_browser(url: &str) {
     #[cfg(target_os = "windows")]
@@ -45,8 +45,6 @@ async fn main() {
     let _ = std::fs::create_dir_all(&data_dir);
 
     let db_path = data_dir.join("echoline.db");
-    let settings_path = data_dir.join("settings.json");
-    let gemini_key = load_gemini_key(&settings_path);
 
     let conn = Connection::open(&db_path).expect("Khong mo duoc SQLite database");
     init_db(&conn).expect("Khong khoi tao duoc bang SQLite");
@@ -54,8 +52,6 @@ async fn main() {
     let now_ms = Utc::now().timestamp_millis();
     let state = Arc::new(AppState {
         db: Mutex::new(conn),
-        settings_path,
-        gemini_api_key: Mutex::new(gemini_key),
         http: reqwest::Client::new(),
         last_ping_ms: AtomicI64::new(now_ms),
         bye_at_ms: AtomicI64::new(0),

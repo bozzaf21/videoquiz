@@ -113,7 +113,7 @@ export function WordPopover({
     <div
       role="dialog"
       aria-label={`Tra từ ${word}`}
-      className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-40 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-2xl p-4 animate-in fade-in"
+      className="fixed bottom-0 left-0 right-0 sm:bottom-4 sm:right-4 sm:left-auto sm:w-96 z-40 rounded-t-3xl sm:rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] animate-in fade-in"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -183,13 +183,13 @@ export function WordPopover({
             </div>
           )}
 
-          <div className="pt-1 flex items-center justify-between gap-2 border-t border-neutral-100 dark:border-neutral-800">
+          <div className="pt-2 flex items-center justify-between gap-2 border-t border-neutral-100 dark:border-neutral-800">
             <button
               type="button"
               onClick={handleTranslateSentence}
-              className="text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              className="text-xs sm:text-sm font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 flex items-center gap-1.5 px-3 py-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
             >
-              <Languages className="w-3.5 h-3.5" />
+              <Languages className="w-4 h-4" />
               <span>Dịch cả câu</span>
             </button>
 
@@ -197,13 +197,13 @@ export function WordPopover({
               type="button"
               onClick={handleSave}
               disabled={saving}
-              className={`text-xs font-medium px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors ${
+              className={`text-xs sm:text-sm font-medium px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors ${
                 savedLocal
                   ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                   : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:opacity-90'
               }`}
             >
-              {savedLocal ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+              {savedLocal ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
               <span>{savedLocal ? 'Đã lưu' : 'Lưu vào sổ từ'}</span>
             </button>
           </div>

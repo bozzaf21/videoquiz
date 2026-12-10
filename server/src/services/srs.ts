@@ -1,4 +1,4 @@
-export type SrsRating = 'again' | 'hard' | 'good';
+export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
 
 export interface SrsState {
   status: 'new' | 'learning' | 'mastered';
@@ -26,15 +26,24 @@ export function calculateNextSrs(
 
   if (rating === 'again') {
     box = 1;
-    interval_days = 1;
+    interval_days = prevInterval <= 0 ? 10 / 1440 : 1;
     status = 'learning';
   } else if (rating === 'hard') {
     interval_days = Math.max(1, Math.round((prevInterval > 0 ? prevInterval : 1) * 1.2 * 10) / 10);
     status = 'learning';
+  } else if (rating === 'easy') {
+    box = Math.min(5, box + 1);
+    const goodDays = prevInterval <= 0 ? 3 : Math.round(prevInterval * ease * 10) / 10;
+    interval_days =
+      prevInterval <= 0
+        ? 5
+        : Math.max(goodDays + 1, Math.round(prevInterval * ease * 1.3 * 10) / 10);
+    status = box >= 5 ? 'mastered' : 'learning';
   } else {
     box = Math.min(5, box + 1);
+    const hardDays = Math.max(1, Math.round((prevInterval > 0 ? prevInterval : 1) * 1.2 * 10) / 10);
     interval_days =
-      prevInterval <= 0 ? 1 : Math.round(prevInterval * ease * 10) / 10;
+      prevInterval <= 0 ? 3 : Math.max(hardDays + 1, Math.round(prevInterval * ease * 10) / 10);
     status = box >= 5 ? 'mastered' : 'learning';
   }
 

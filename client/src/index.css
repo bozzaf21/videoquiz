@@ -3,8 +3,12 @@
 @tailwind utilities;
 
 @layer base {
+  html,
   body {
     @apply bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
   }
 }
 

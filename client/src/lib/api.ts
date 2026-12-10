@@ -1,4 +1,8 @@
-import { supabase } from './supabase';
+export interface AuthUser {
+  id: string;
+  username: string;
+  hasGeminiKey: boolean;
+}
 
 export interface Video {
   id: number;
@@ -61,19 +65,32 @@ export interface VocabItem {
   created_at: string;
 }
 
-export type SrsRating = 'again' | 'hard' | 'good';
+export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
+
+export interface DeepLookupEntry {
+  term: string;
+  ipa: string;
+  pos: string;
+  level: string;
+  meaning: string;
+  definition: string;
+  family: string[];
+  collocations: string[];
+  usage: Array<{ part: string; sentence: string; note: string }>;
+  paraphrases: Array<{ phrase: string; note: string }>;
+  antonyms: Array<{ word: string; note: string }>;
+  contexts: Array<{ label: string; note: string; example: string }>;
+  topics: string[];
+  mistakes: Array<{ wrong: string; right: string; why: string }>;
+  samples: Array<{ sentence: string; why: string }>;
+  pronunciation: { stress: string; tips: string[]; practice: string };
+  grammar: Array<{ pattern: string; example: string; note: string }>;
+}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  let authHeader: Record<string, string> = {};
-  if (supabase) {
-    const { data } = await supabase.auth.getSession();
-    if (data.session?.access_token) {
-      authHeader = { Authorization: `Bearer ${data.session.access_token}` };
-    }
-  }
-
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...authHeader, ...(init?.headers ?? {}) },
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
   });
   const data = await res.json().catch(() => ({}));
@@ -90,6 +107,18 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getMe: () => request<{ user: AuthUser | null }>('/api/auth/me'),
+  login: (username: string, password: string) =>
+    request<{ user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  register: (username: string, password: string) =>
+    request<{ user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getVideos: () => request<{ videos: Video[] }>('/api/videos'),
   getVideo: (id: number) =>
     request<{ video: Video; segments: Segment[]; progress: ProgressEntry[] }>(`/api/videos/${id}`),
@@ -104,8 +133,24 @@ export const api = {
     if (sentence) params.set('sentence', sentence);
     return request<LookupResponse>(`/api/lookup?${params.toString()}`);
   },
-  translateSentence: (text: string) =>
-    request<{ translation: string }>(`/api/lookup/translate?text=${encodeURIComponent(text)}`),
+  translateSentence: (text: string, mode: 'google' | 'gemini' = 'google') =>
+    request<{ translation: string }>(
+      `/api/lookup/translate?text=${encodeURIComponent(text)}${mode === 'gemini' ? '&mode=gemini' : ''}`
+    ),
+  getDeepRecent: () =>
+    request<{ items: Array<{ term: string; result: DeepLookupEntry }> }>('/api/lookup/deep/recent'),
+  deepLookup: (term: string) =>
+    request<{
+      ok: boolean;
+      cached?: boolean;
+      code?: string;
+      error?: string;
+      suggestions?: string[];
+      result?: DeepLookupEntry;
+    }>('/api/lookup/deep', {
+      method: 'POST',
+      body: JSON.stringify({ term }),
+    }),
   getVocab: (status?: string, q?: string) => {
     const params = new URLSearchParams();
     if (status && status !== 'all') params.set('status', status);

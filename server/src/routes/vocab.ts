@@ -4,7 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { calculateNextSrs, type SrsRating, type SrsState } from '../services/srs.js';
 
 const VALID_STATUSES = new Set(['new', 'learning', 'mastered']);
-const VALID_RATINGS = new Set<SrsRating>(['again', 'hard', 'good']);
+const VALID_RATINGS = new Set<SrsRating>(['again', 'hard', 'good', 'easy']);
 
 export function createVocabRouter(db: DbClient): Router {
   const router = Router();
@@ -198,7 +198,7 @@ export function createVocabRouter(db: DbClient): Router {
 
       const { rating } = (req.body ?? {}) as { rating?: SrsRating };
       if (!rating || !VALID_RATINGS.has(rating)) {
-        res.status(400).json({ error: 'Đánh giá phải là again, hard hoặc good.' });
+        res.status(400).json({ error: 'Đánh giá phải là again, hard, good hoặc easy.' });
         return;
       }
 

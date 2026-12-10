@@ -398,4 +398,13 @@ mod tests {
         assert_eq!(segs.len(), 2);
         assert_eq!(segs[0].text, "Hello world.");
     }
+
+    #[test]
+    fn test_timed_text_overlap_clamping_invariant() {
+        let xml = r#"<transcript><text start="1.0" dur="5.0">First sentence</text><text start="3.5" dur="4.0">Second sentence</text></transcript>"#;
+        let segs = parse_timed_text_xml(xml);
+        assert_eq!(segs.len(), 2);
+        assert!(segs[0].end_sec <= segs[1].start_sec, "segments overlapped: {} > {}", segs[0].end_sec, segs[1].start_sec);
+        assert!(segs.iter().all(|s| s.end_sec > s.start_sec && !s.text.is_empty()));
+    }
 }

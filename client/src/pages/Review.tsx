@@ -5,16 +5,32 @@ import {
   Eye,
   Film,
   Keyboard,
+  Lightbulb,
   RotateCcw,
   Sparkles,
   Volume2,
 } from 'lucide-react';
 import { api, type SrsRating, type VocabItem } from '../lib/api';
+import { evaluateDictationRating, type DictationGrade } from '../lib/grading';
 import { speakWord } from '../lib/audio';
 import { YouTubePlayer, type YouTubePlayerHandle } from '../components/YouTubePlayer';
 
 interface ReviewProps {
   onVocabChanged: () => void;
+}
+
+function previewDays(item: VocabItem, rating: SrsRating): string {
+  const ease = item.ease_factor && item.ease_factor > 0 ? item.ease_factor : 2.5;
+  const prev = item.interval_days && item.interval_days > 0 ? item.interval_days : 0;
+  if (rating === 'again') {
+    return prev <= 0 ? 'Sau 10 phút' : 'Sau 1 ngày';
+  }
+  const hardDays = Math.max(1, Math.round((prev > 0 ? prev : 1) * 1.2 * 10) / 10);
+  if (rating === 'hard') return `Sau ${hardDays} ngày`;
+  const goodDays = prev <= 0 ? 3 : Math.max(hardDays + 1, Math.round(prev * ease * 10) / 10);
+  if (rating === 'good') return `Sau ${goodDays} ngày`;
+  const easyDays = prev <= 0 ? 5 : Math.max(goodDays + 1, Math.round(prev * ease * 1.3 * 10) / 10);
+  return `Sau ${easyDays} ngày`;
 }
 
 function maskWordInSentence(sentence: string, word: string): string {
@@ -31,12 +47,18 @@ export function Review({ onVocabChanged }: ReviewProps) {
   const [flipped, setFlipped] = useState(false);
   const [dictInput, setDictInput] = useState('');
   const [dictChecked, setDictChecked] = useState<'correct' | 'wrong' | null>(null);
+  const [replays, setReplays] = useState(0);
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [grade, setGrade] = useState<DictationGrade | null>(null);
+  const [responseMs, setResponseMs] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [results, setResults] = useState<Array<{ word: string; rating: SrsRating }>>([]);
   const [showVideo, setShowVideo] = useState(false);
+  const [sentenceTrans, setSentenceTrans] = useState('');
 
   const playerRef = useRef<YouTubePlayerHandle>(null);
   const dictInputRef = useRef<HTMLInputElement>(null);
+  const firstKeyAtRef = useRef<number | null>(null);
 
   const loadSession = useCallback(() => {
     setLoading(true);
@@ -90,10 +112,30 @@ export function Review({ onVocabChanged }: ReviewProps) {
     setFlipped(false);
     setDictInput('');
     setDictChecked(null);
+    setReplays(0);
+    setHintsUsed(0);
+    setGrade(null);
+    setResponseMs(0);
+    firstKeyAtRef.current = null;
     setShowVideo(false);
-    speak(current);
+    setSentenceTrans('');
     setTimeout(() => dictInputRef.current?.focus(), 50);
-  }, [idx, current?.id, isDone, speak]);
+  }, [idx, current?.id, isDone]);
+
+  useEffect(() => {
+    const sentence = current?.example_sentence?.trim();
+    if (!flipped || !sentence) return;
+    let cancelled = false;
+    api
+      .translateSentence(sentence, 'gemini')
+      .then((res) => {
+        if (!cancelled && res.translation) setSentenceTrans(res.translation);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [flipped, current?.example_sentence]);
 
   const handleRate = useCallback(
     async (rating: SrsRating) => {
@@ -111,15 +153,38 @@ export function Review({ onVocabChanged }: ReviewProps) {
     [current, submitting, onVocabChanged]
   );
 
-  const handleCheckDictation = () => {
+  const handleCheckDictation = (revealed = false) => {
     if (!current) return;
-    const clean = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9'-]/g, '');
-    const ok = clean(dictInput) === clean(current.word);
-    setDictChecked(ok ? 'correct' : 'wrong');
+    const elapsed = firstKeyAtRef.current ? Date.now() - firstKeyAtRef.current : 0;
+    const evalRes = evaluateDictationRating(current.word, revealed ? '' : dictInput, {
+      replays,
+      hintsUsed,
+      revealed,
+      responseTimeMs: elapsed,
+    });
+    setGrade(evalRes);
+    setResponseMs(elapsed);
+    setDictChecked(!revealed && evalRes.accuracy === 1 ? 'correct' : 'wrong');
     setFlipped(true);
-    if (hasVideoContext) {
-      playContextClip(current);
-    }
+    playContextClip(current);
+  };
+
+  const handleHint = () => {
+    if (!current || flipped) return;
+    const nextUsed = hintsUsed + 1;
+    setHintsUsed(nextUsed);
+    setDictInput(current.word.slice(0, Math.min(current.word.length, nextUsed)));
+    if (!firstKeyAtRef.current) firstKeyAtRef.current = Date.now();
+    dictInputRef.current?.focus();
+  };
+
+  const handleRetryTypo = () => {
+    setFlipped(false);
+    setDictChecked(null);
+    setGrade(null);
+    setDictInput('');
+    firstKeyAtRef.current = null;
+    setTimeout(() => dictInputRef.current?.focus(), 40);
   };
 
   useEffect(() => {
@@ -130,8 +195,14 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
       if (e.code === 'Space' && !isTyping) {
         e.preventDefault();
-        if (hasVideoContext && flipped) playContextClip(current);
-        else speak(current);
+        if (!flipped) {
+          setReplays((r) => r + 1);
+          speak(current);
+        } else if (hasVideoContext) {
+          playContextClip(current);
+        } else {
+          speak(current);
+        }
         return;
       }
 
@@ -145,13 +216,19 @@ export function Review({ onVocabChanged }: ReviewProps) {
         } else if (e.key === '3') {
           e.preventDefault();
           void handleRate('good');
+        } else if (e.key === '4') {
+          e.preventDefault();
+          void handleRate('easy');
+        } else if (e.key === 'Enter' && grade) {
+          e.preventDefault();
+          void handleRate(grade.rating);
         }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [current, isDone, flipped, hasVideoContext, handleRate, playContextClip, speak]);
+  }, [current, isDone, flipped, hasVideoContext, grade, handleRate, playContextClip, speak]);
 
   if (loading) {
     return (
@@ -190,7 +267,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
   }
 
   if (isDone) {
-    const goodCount = results.filter((r) => r.rating === 'good').length;
+    const goodCount = results.filter((r) => r.rating === 'good' || r.rating === 'easy').length;
     const againCount = results.filter((r) => r.rating === 'again').length;
 
     return (
@@ -279,17 +356,23 @@ export function Review({ onVocabChanged }: ReviewProps) {
           <div className="flex items-center justify-between">
             <button
               type="button"
-              onClick={() => speak(current)}
+              onClick={() => {
+                if (!flipped) setReplays((r) => r + 1);
+                speak(current);
+              }}
               className="px-3.5 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-sm font-medium flex items-center gap-2 transition-colors"
             >
               <Volume2 className="w-4 h-4" />
-              <span>Nghe phát âm</span>
+              <span>Nghe phát âm{replays > 0 ? ` (${replays})` : ''}</span>
             </button>
 
             {hasVideoContext && (
               <button
                 type="button"
-                onClick={() => playContextClip(current)}
+                onClick={() => {
+                  if (!flipped) setReplays((r) => r + 1);
+                  playContextClip(current);
+                }}
                 className="px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-medium flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300 transition-colors"
               >
                 <Film className="w-3.5 h-3.5" />
@@ -304,7 +387,9 @@ export function Review({ onVocabChanged }: ReviewProps) {
             </p>
           ) : (
             <p className="text-sm text-neutral-500">
-              Nghe phát âm và nhớ lại nghĩa của từ này.
+              {current.vi_meaning
+                ? `Nghĩa: ${current.vi_meaning}`
+                : 'Nhớ lại và gõ từ tiếng Anh (bấm Nghe phát âm nếu cần gợi ý).'}
             </p>
           )}
 
@@ -312,19 +397,33 @@ export function Review({ onVocabChanged }: ReviewProps) {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                handleCheckDictation();
+                handleCheckDictation(false);
               }}
               className="space-y-3 pt-1"
             >
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <input
                   ref={dictInputRef}
                   type="text"
                   value={dictInput}
-                  onChange={(e) => setDictInput(e.target.value)}
+                  onChange={(e) => {
+                    if (!firstKeyAtRef.current && e.target.value.length > 0) {
+                      firstKeyAtRef.current = Date.now();
+                    }
+                    setDictInput(e.target.value);
+                  }}
                   placeholder="Gõ từ bạn nghe được..."
-                  className="flex-1 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-4 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="flex-1 min-w-[180px] rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-4 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
+                <button
+                  type="button"
+                  onClick={handleHint}
+                  title="Hiện thêm 1 chữ cái đầu"
+                  className="px-3 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1"
+                >
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  <span>Gợi ý{hintsUsed > 0 ? ` (${hintsUsed})` : ''}</span>
+                </button>
                 <button
                   type="submit"
                   className="px-4 py-2.5 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-sm font-medium flex items-center gap-1.5"
@@ -335,11 +434,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setDictChecked('wrong');
-                  setFlipped(true);
-                  if (hasVideoContext) playContextClip(current);
-                }}
+                onClick={() => handleCheckDictation(true)}
                 className="text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200 flex items-center gap-1 transition-colors"
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -388,7 +483,12 @@ export function Review({ onVocabChanged }: ReviewProps) {
             )}
 
             {current.example_sentence && (
-              <p className="text-sm italic text-neutral-500">“{current.example_sentence}”</p>
+              <div className="space-y-1">
+                <p className="text-sm italic text-neutral-500">“{current.example_sentence}”</p>
+                {sentenceTrans && (
+                  <p className="text-xs text-indigo-600 dark:text-indigo-300">{sentenceTrans}</p>
+                )}
+              </div>
             )}
 
             {showVideo && hasVideoContext && current.youtube_id && (
@@ -401,36 +501,73 @@ export function Review({ onVocabChanged }: ReviewProps) {
               </div>
             )}
 
+            {grade && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800/70 text-xs">
+                <span className="text-neutral-600 dark:text-neutral-300">
+                  Đề xuất tự động: <strong className="text-indigo-600 dark:text-indigo-400">{grade.label}</strong>
+                  {' • '}
+                  {Math.round(grade.accuracy * 100)}% • {replays} lần nghe
+                  {hintsUsed > 0 ? ` • ${hintsUsed} gợi ý` : ''}
+                  {responseMs > 0 ? ` • ${(responseMs / 1000).toFixed(1)}s` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRetryTypo}
+                  className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Gõ nhầm (Thử lại)
+                </button>
+              </div>
+            )}
+
             {/* SRS Rating Buttons */}
-            <div className="pt-2 grid grid-cols-3 gap-2">
+            <div className="pt-1 grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => handleRate('again')}
-                className="py-2.5 px-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-xs sm:text-sm font-medium transition-colors"
+                className={`py-2.5 px-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-xs sm:text-sm font-medium transition-colors ${
+                  grade?.rating === 'again' ? 'ring-2 ring-rose-500' : ''
+                }`}
               >
                 <span className="block font-semibold">1. Quên</span>
-                <span className="text-[11px] opacity-75">Ôn lại mai</span>
+                <span className="text-[11px] opacity-75">{previewDays(current, 'again')}</span>
               </button>
 
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => handleRate('hard')}
-                className="py-2.5 px-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-xs sm:text-sm font-medium transition-colors"
+                className={`py-2.5 px-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-xs sm:text-sm font-medium transition-colors ${
+                  grade?.rating === 'hard' ? 'ring-2 ring-amber-500' : ''
+                }`}
               >
                 <span className="block font-semibold">2. Khó</span>
-                <span className="text-[11px] opacity-75">Giãn ×1.2</span>
+                <span className="text-[11px] opacity-75">{previewDays(current, 'hard')}</span>
               </button>
 
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => handleRate('good')}
-                className="py-2.5 px-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-xs sm:text-sm font-medium transition-colors"
+                className={`py-2.5 px-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-xs sm:text-sm font-medium transition-colors ${
+                  grade?.rating === 'good' ? 'ring-2 ring-emerald-500' : ''
+                }`}
               >
-                <span className="block font-semibold">3. Tốt / Thuộc</span>
-                <span className="text-[11px] opacity-75">Hộp {Math.min(5, boxLevel + 1)}/5</span>
+                <span className="block font-semibold">3. Tốt</span>
+                <span className="text-[11px] opacity-75">{previewDays(current, 'good')}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => handleRate('easy')}
+                className={`py-2.5 px-3 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/60 text-xs sm:text-sm font-medium transition-colors ${
+                  grade?.rating === 'easy' ? 'ring-2 ring-indigo-500' : ''
+                }`}
+              >
+                <span className="block font-semibold">4. Dễ</span>
+                <span className="text-[11px] opacity-75">{previewDays(current, 'easy')}</span>
               </button>
             </div>
           </div>
@@ -438,7 +575,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
       </div>
 
       <p className="text-center text-xs text-neutral-400 font-mono">
-        Phím tắt: Enter kiểm tra • Space nghe lại • 1 Quên • 2 Khó • 3 Tốt
+        Phím tắt: Enter kiểm tra/xác nhận đề xuất • Space nghe lại • 1 Quên • 2 Khó • 3 Tốt • 4 Dễ
       </p>
     </main>
   );

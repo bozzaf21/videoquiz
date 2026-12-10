@@ -119,7 +119,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
     Promise.all(
       targets.map((text) =>
         api
-          .translateSentence(text)
+          .translateSentence(text, 'gemini')
           .then((res) => {
             if (!cancelled && res.translation) {
               setTransMap((prev) => (prev[text] ? prev : { ...prev, [text]: res.translation }));
@@ -266,7 +266,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
   }
 
   return (
-    <main className="max-w-6xl mx-auto px-4 py-6 space-y-5">
+    <main className="max-w-6xl mx-auto px-3 sm:px-4 py-3 sm:py-6 space-y-3 sm:space-y-5">
       <div className="flex items-center gap-3">
         <Link
           to="/"
@@ -294,7 +294,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
             onPlayStateChange={setIsPlaying}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-3 sm:px-3.5 py-2 sm:py-2.5">
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -302,7 +302,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 disabled={activeIdx === 0}
                 aria-label="Câu trước"
                 title="Câu trước (A hoặc Alt+A)"
-                className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
+                className="p-2.5 sm:p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipBack className="w-4 h-4" />
               </button>
@@ -312,7 +312,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={() => (isPlaying ? playerRef.current?.pause() : handleReplay())}
                 aria-label={isPlaying ? 'Tạm dừng' : 'Phát câu hiện tại'}
                 title="Nghe lại câu (Space / R hoặc Ctrl+Space)"
-                className="px-3.5 py-2 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                className="px-3.5 py-2.5 sm:py-2 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity"
               >
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
                 <span>{isPlaying ? 'Tạm dừng' : 'Nghe câu'}</span>
@@ -324,7 +324,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 disabled={activeIdx >= segments.length - 1}
                 aria-label="Câu tiếp theo"
                 title="Câu sau (D hoặc Alt+D)"
-                className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
+                className="p-2.5 sm:p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipForward className="w-4 h-4" />
               </button>
@@ -334,7 +334,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={() => setLoop((v) => !v)}
                 aria-pressed={loop}
                 title="Lặp lại câu hiện tại"
-                className={`p-2 rounded-xl transition-colors ${
+                className={`p-2.5 sm:p-2 rounded-xl transition-colors ${
                   loop
                     ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
                     : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
@@ -350,7 +350,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                   key={s}
                   type="button"
                   onClick={() => handleSpeedChange(s)}
-                  className={`px-2 py-1 rounded-lg text-xs font-mono transition-colors ${
+                  className={`px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg text-xs font-mono transition-colors ${
                     rate === s
                       ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-semibold'
                       : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
@@ -364,7 +364,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
 
           {activeSegment && mode !== 'dictation' && (
             <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-xs text-neutral-400 font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-400 font-mono">
                 <span>
                   Câu {activeIdx + 1} / {segments.length}
                 </span>
@@ -373,29 +373,29 @@ export function Watch({ onVocabChanged }: WatchProps) {
                     type="button"
                     onClick={() => setHideText((v) => !v)}
                     aria-pressed={hideText}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-0.5 rounded-lg text-xs sm:text-[11px] font-medium transition-colors ${
                       hideText
                         ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
                         : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                     }`}
                   >
-                    {hideText ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                    {hideText ? <Eye className="w-3.5 h-3.5 sm:w-3 sm:h-3" /> : <EyeOff className="w-3.5 h-3.5 sm:w-3 sm:h-3" />}
                     <span>{hideText ? 'Hiện chữ' : 'Ẩn chữ'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowTrans((v) => !v)}
                     aria-pressed={showTrans}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-0.5 rounded-lg text-xs sm:text-[11px] font-medium transition-colors ${
                       showTrans
                         ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
                         : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                     }`}
                   >
-                    <Languages className="w-3 h-3" />
+                    <Languages className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>Dịch câu</span>
                   </button>
-                  <span className="font-mono ml-1">
+                  <span className="font-mono ml-1 text-[11px]">
                     {formatTime(activeSegment.start_sec)} – {formatTime(activeSegment.end_sec)}
                   </span>
                 </div>
@@ -421,7 +421,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
               )}
               <p className="text-[11px] text-neutral-400 flex flex-wrap items-center justify-between gap-2">
                 <span>Bấm vào từ bất kỳ để tra nghĩa & lưu vào sổ từ.</span>
-                <span className="font-mono">A Câu trước • Space/R Nghe lại • D Câu sau</span>
+                <span className="hidden sm:inline font-mono">A Câu trước • Space/R Nghe lại • D Câu sau</span>
               </p>
             </div>
           )}

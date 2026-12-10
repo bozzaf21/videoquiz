@@ -1,8 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Search, Trash2, Volume2 } from 'lucide-react';
+import { BookOpen, Clock, Search, Trash2, Volume2 } from 'lucide-react';
 import { api, type VocabItem } from '../lib/api';
 import { speakWord } from '../lib/audio';
+
+function formatNextReview(item: VocabItem): string {
+  if (item.status === 'mastered') return 'Đã thuộc';
+  if (!item.next_review) return 'Chưa lên lịch ôn';
+  const target = new Date(item.next_review);
+  if (Number.isNaN(target.getTime())) return 'Chưa lên lịch ôn';
+  const diffMs = target.getTime() - Date.now();
+  if (diffMs <= 0) return 'Đến hạn ôn ngay';
+  const hours = Math.ceil(diffMs / (1000 * 60 * 60));
+  const dateStr = target.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+  if (hours < 24) return `Ôn lại sau ${hours} giờ (${dateStr})`;
+  const days = Math.round(diffMs / (1000 * 60 * 60 * 24));
+  return `Ôn lại sau ${days} ngày (${dateStr})`;
+}
 
 const STATUS_LABELS: Record<VocabItem['status'], { label: string; cls: string; next: VocabItem['status'] }> = {
   new: {
@@ -164,10 +178,22 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                   )}
                 </div>
 
-                {item.example_sentence && (
-                  <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs text-neutral-500 space-y-1">
+                <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs text-neutral-500 space-y-1.5">
+                  {item.example_sentence && (
                     <p className="italic line-clamp-2">“{item.example_sentence}”</p>
-                    {item.video_id && (
+                  )}
+                  <div className="flex items-center gap-1.5 text-[11px] text-neutral-400">
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span>{formatNextReview(item)}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <Link
+                      to={`/lookup?term=${encodeURIComponent(item.word)}`}
+                      className="inline-block text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                    >
+                      Xem chi tiết →
+                    </Link>
+                    {item.video_id && item.example_sentence && (
                       <Link
                         to={`/watch/${item.video_id}?sentence=${encodeURIComponent(item.example_sentence)}&word=${encodeURIComponent(item.word)}`}
                         className="inline-block text-neutral-700 dark:text-neutral-300 hover:underline font-medium"
@@ -176,7 +202,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                       </Link>
                     )}
                   </div>
-                )}
+                </div>
               </div>
             );
           })}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Eye, EyeOff, Lightbulb, RotateCcw } from 'lucide-react';
 import { compareSentence, getNextHint, type DiffToken } from '../lib/diff';
-import type { Segment } from '../lib/api';
+import { api, type Segment } from '../lib/api';
 
 interface DictationPanelProps {
   segment: Segment;
@@ -25,14 +25,32 @@ export function DictationPanel({
   const [input, setInput] = useState('');
   const [result, setResult] = useState<{ tokens: DiffToken[]; score: number } | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
+  const [translation, setTranslation] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setInput('');
     setResult(null);
     setShowAnswer(false);
+    setTranslation('');
     inputRef.current?.focus();
   }, [segment.idx]);
+
+  useEffect(() => {
+    if (!result && !showAnswer) return;
+    const text = segment.text.trim();
+    if (!text) return;
+    let cancelled = false;
+    api
+      .translateSentence(text, 'gemini')
+      .then((res) => {
+        if (!cancelled && res.translation) setTranslation(res.translation);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [result, showAnswer, segment.text]);
 
   const handleCheck = () => {
     const res = compareSentence(segment.text, input);
@@ -168,6 +186,12 @@ export function DictationPanel({
             })}
           </div>
 
+          {translation && (
+            <p className="text-xs text-indigo-600 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/40 rounded-lg px-3 py-2">
+              {translation}
+            </p>
+          )}
+
           {segment.idx < totalSegments - 1 && (
             <button
               type="button"
@@ -182,8 +206,11 @@ export function DictationPanel({
       )}
 
       {showAnswer && !result && (
-        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60 p-3.5 text-sm text-neutral-700 dark:text-neutral-300">
-          {segment.text}
+        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60 p-3.5 space-y-2 text-sm text-neutral-700 dark:text-neutral-300">
+          <p>{segment.text}</p>
+          {translation && (
+            <p className="text-xs text-indigo-600 dark:text-indigo-300">{translation}</p>
+          )}
         </div>
       )}
     </div>

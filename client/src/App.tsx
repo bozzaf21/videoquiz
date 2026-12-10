@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import type { User } from '@supabase/supabase-js';
 import { Navbar } from './components/Navbar';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -8,13 +7,14 @@ import { Home } from './pages/Home';
 import { Watch } from './pages/Watch';
 import { Vocab } from './pages/Vocab';
 import { Review } from './pages/Review';
-import { api } from './lib/api';
-import { supabase } from './lib/supabase';
+import { Lookup } from './pages/Lookup';
+import { api, type AuthUser } from './lib/api';
 
 export function App() {
   const [vocabCount, setVocabCount] = useState(0);
   const [reviewCount, setReviewCount] = useState(0);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<{
@@ -37,25 +37,22 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabase) {
-      refreshVocabCount();
-      return;
-    }
-
-    supabase.auth.getSession().then(({ data }) => {
-      setUser(data.session?.user ?? null);
-      refreshVocabCount();
-    });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      refreshVocabCount();
-    });
-
-    return () => {
-      sub.subscription.unsubscribe();
-    };
+    api
+      .getMe()
+      .then((res) => {
+        setUser(res.user);
+        if (res.user) refreshVocabCount();
+      })
+      .catch(() => setUser(null))
+      .finally(() => setAuthChecked(true));
   }, [refreshVocabCount]);
+
+  const handleLogout = async () => {
+    await api.logout().catch(() => {});
+    setUser(null);
+    setVocabCount(0);
+    setReviewCount(0);
+  };
 
   useEffect(() => {
     api
@@ -105,6 +102,7 @@ export function App() {
           reviewCount={reviewCount}
           user={user}
           onOpenAuth={() => setAuthOpen(true)}
+          onLogout={handleLogout}
           onOpenSettings={() => setSettingsOpen(true)}
         />
         {updateInfo && (
@@ -124,14 +122,42 @@ export function App() {
           </div>
         )}
         <div className="flex-1">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/watch/:id" element={<Watch onVocabChanged={refreshVocabCount} />} />
-            <Route path="/vocab" element={<Vocab onVocabChanged={refreshVocabCount} />} />
-            <Route path="/review" element={<Review onVocabChanged={refreshVocabCount} />} />
-          </Routes>
+          {!authChecked ? null : !user ? (
+            <AuthModal
+              open={true}
+              required={true}
+              onClose={() => {}}
+              onSuccess={(u) => {
+                setUser(u);
+                refreshVocabCount();
+              }}
+            />
+          ) : (
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/watch/:id" element={<Watch onVocabChanged={refreshVocabCount} />} />
+              <Route path="/vocab" element={<Vocab onVocabChanged={refreshVocabCount} />} />
+              <Route path="/review" element={<Review onVocabChanged={refreshVocabCount} />} />
+              <Route
+                path="/lookup"
+                element={
+                  <Lookup
+                    onVocabChanged={refreshVocabCount}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                  />
+                }
+              />
+            </Routes>
+          )}
         </div>
-        <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+        <AuthModal
+          open={authOpen}
+          onClose={() => setAuthOpen(false)}
+          onSuccess={(u) => {
+            setUser(u);
+            refreshVocabCount();
+          }}
+        />
         <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       </div>
     </BrowserRouter>

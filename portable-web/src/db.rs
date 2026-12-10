@@ -1,12 +1,9 @@
 use rusqlite::{params, Connection};
-use std::path::PathBuf;
 use std::sync::atomic::AtomicI64;
 use std::sync::{Arc, Mutex};
 
 pub struct AppState {
     pub db: Mutex<Connection>,
-    pub settings_path: PathBuf,
-    pub gemini_api_key: Mutex<String>,
     pub http: reqwest::Client,
     pub last_ping_ms: AtomicI64,
     pub bye_at_ms: AtomicI64,
@@ -77,10 +74,32 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             payload TEXT NOT NULL,
             updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            api_key TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            expires_at TEXT NOT NULL
+        );
         "#,
     )?;
 
     seed_sample_videos(conn)?;
+    Ok(())
+}
+
+pub fn seed_user_sample_videos(conn: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO user_videos (user_id, video_id)
+         SELECT ?1, id FROM videos WHERE youtube_id IN ('UF8uR6Z6KLc', 'arj7oStGLkU')",
+        params![user_id],
+    )?;
     Ok(())
 }
 
@@ -137,17 +156,6 @@ fn seed_sample_videos(conn: &Connection) -> rusqlite::Result<()> {
         }
     }
     Ok(())
-}
-
-pub fn load_gemini_key(settings_path: &PathBuf) -> String {
-    if let Ok(raw) = std::fs::read_to_string(settings_path) {
-        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-            if let Some(k) = val.get("geminiApiKey").and_then(|v| v.as_str()) {
-                return k.trim().to_string();
-            }
-        }
-    }
-    std::env::var("GEMINI_API_KEY").unwrap_or_default().trim().to_string()
 }
 
 pub type SharedState = Arc<AppState>;

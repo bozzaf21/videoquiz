@@ -68,9 +68,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         <p className="text-xs text-neutral-500 leading-relaxed">
           Trạng thái hiện tại:{' '}
           <span className={hasKey ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'font-medium'}>
-            {hasKey ? 'Đang dùng Gemini API' : 'Đang dùng Google Translate + Free Dictionary (miễn phí)'}
+            {hasKey ? 'Đang dùng AI API (Gemini / Groq)' : 'Đang dùng Google Translate + Free Dictionary (miễn phí)'}
           </span>
-          . Bạn có thể dán Gemini API Key miễn phí từ Google AI Studio để dịch sát ngữ cảnh hơn.
+          . Bạn có thể dán Gemini API Key (Google AI Studio) hoặc Groq API Key (`gsk_...`) để tra từ &amp; dịch nhanh hơn.
         </p>
 
         <form onSubmit={handleSave} className="space-y-3">
@@ -78,7 +78,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             type="password"
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
-            placeholder="Dán Gemini API Key (để trống và lưu để xóa key)"
+            placeholder="Dán Gemini hoặc Groq (gsk_...) API Key (để trống để xóa)"
             className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white"
           />
 

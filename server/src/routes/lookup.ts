@@ -170,6 +170,147 @@ export function createLookupRouter(db: DbClient): Router {
     }
   });
 
+  router.get('/deep/recent', async (_req, res, next) => {
+    try {
+      const rows = await db.query<{ word: string; payload: string }>(
+        "SELECT word, payload FROM lookup_cache WHERE word LIKE 'deep:v1:%' ORDER BY updated_at DESC LIMIT 20"
+      );
+      const items = rows
+        .map((r) => {
+          try {
+            return { term: r.word.replace(/^deep:v1:/, ''), result: JSON.parse(r.payload) };
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean);
+      res.json({ items });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/deep', async (req, res, next) => {
+    try {
+      const raw = typeof req.body?.term === 'string' ? req.body.term : '';
+      const term = raw.replace(/[’‘]/g, "'").toLowerCase().replace(/\s+/g, ' ').trim();
+      if (
+        !term ||
+        term.length > 40 ||
+        term.split(' ').length > 4 ||
+        !/^[a-z][a-z' -]*[a-z]$/.test(term) && !/^[a-z]$/.test(term)
+      ) {
+        res.status(400).json({
+          ok: false,
+          code: 'invalid',
+          error: 'Chỉ nhập một từ hoặc cụm từ tiếng Anh, tối đa 4 chữ.',
+        });
+        return;
+      }
+
+      const cacheKey = `deep:v1:${term}`;
+      const cached = await db.queryOne<{ payload: string }>(
+        'SELECT payload FROM lookup_cache WHERE word = $1',
+        [cacheKey]
+      );
+      if (cached?.payload) {
+        res.json({ ok: true, cached: true, result: JSON.parse(cached.payload) });
+        return;
+      }
+
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(400).json({
+          ok: false,
+          code: 'no_key',
+          error: 'Cần nhập Gemini API Key trong Cài đặt (biểu tượng bánh răng) để dùng Tra cứu IELTS.',
+        });
+        return;
+      }
+
+      const prompt = `You are an expert IELTS English-Vietnamese vocabulary tutor for Vietnamese learners.
+Analyze the English word or phrase: "${term}"
+If misspelled or invalid, return JSON {"valid":false,"suggestions":[...up to 5 closest valid spellings]}.
+If valid, return JSON with keys: valid (true), suggestions ([]), term, ipa, pos, level (CEFR A1-C2), meaning (Vietnamese), definition (English), family (string[]), collocations (string[]), usage ([{part:"task1"|"task2"|"speaking",sentence,note}]), paraphrases ([{phrase,note}]), antonyms ([{word,note}]), contexts ([{label,note,example}]), topics (string[]), mistakes ([{wrong,right,why}]), samples ([{sentence,why}]), pronunciation ({stress,tips:string[],practice}), grammar ([{pattern,example,note}]). Return strictly valid JSON only.`;
+
+      let parsed: Record<string, unknown> | null = null;
+      let lastErr = '';
+      for (const model of [
+        'gemini-3.1-flash-lite-preview',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-2.0-flash',
+        'gemini-flash-latest',
+      ]) {
+        try {
+          const gRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                  responseMimeType: 'application/json',
+                  temperature: 0.25,
+                  ...(model.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+                },
+              }),
+              signal: AbortSignal.timeout(45000),
+            }
+          );
+          if (!gRes.ok) {
+            const errJson = (await gRes.json().catch(() => ({}))) as { error?: { message?: string } };
+            lastErr = `${model}: ${errJson.error?.message || `HTTP ${gRes.status}`}`;
+            continue;
+          }
+          const data = (await gRes.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawText) {
+            lastErr = `${model}: phản hồi không có text`;
+            continue;
+          }
+          const trimmed = rawText.trim().replace(/^```json\s*/i, '').replace(/^```/, '').replace(/```$/, '').trim();
+          const obj = JSON.parse(trimmed) as unknown;
+          parsed = Array.isArray(obj) ? (obj[0] as Record<string, unknown>) : (obj as Record<string, unknown>);
+          break;
+        } catch (e) {
+          lastErr = `${model}: ${e instanceof Error ? e.message : 'lỗi kết nối'}`;
+          continue;
+        }
+      }
+
+      if (!parsed) {
+        res.status(502).json({
+          ok: false,
+          code: 'failed',
+          error: `Không gọi được Gemini API (${lastErr || 'lỗi không xác định'}).`,
+        });
+        return;
+      }
+
+      if (parsed.valid === false) {
+        res.json({
+          ok: false,
+          code: 'not_word',
+          suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+          error: 'Chưa tìm thấy từ này. Hãy kiểm tra lại chính tả.',
+        });
+        return;
+      }
+
+      await db.run(
+        "INSERT INTO lookup_cache (word, payload, updated_at) VALUES ($1, $2, datetime('now')) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload, updated_at = datetime('now')",
+        [cacheKey, JSON.stringify(parsed)]
+      );
+      res.json({ ok: true, cached: false, result: parsed });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/', async (req, res, next) => {
     try {
       const rawWord = typeof req.query.word === 'string' ? req.query.word : '';
