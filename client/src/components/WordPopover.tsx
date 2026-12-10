@@ -24,6 +24,7 @@ export function WordPopover({
   onClose,
   onSaved,
 }: WordPopoverProps) {
+  const [activeTerm, setActiveTerm] = useState(word);
   const [data, setData] = useState<LookupResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -34,6 +35,7 @@ export function WordPopover({
   const [loadingTrans, setLoadingTrans] = useState(false);
 
   useEffect(() => {
+    setActiveTerm(word);
     setSavedLocal(isSaved);
   }, [isSaved, word]);
 
@@ -46,7 +48,7 @@ export function WordPopover({
     setSentenceTrans('');
 
     api
-      .lookupWord(word, sentence)
+      .lookupWord(activeTerm, sentence)
       .then((res) => {
         if (active) {
           setData(res);
@@ -63,10 +65,10 @@ export function WordPopover({
     return () => {
       active = false;
     };
-  }, [word]);
+  }, [activeTerm, sentence]);
 
   const speakWord = () => {
-    playWordAudio(word, data?.audioUrl);
+    playWordAudio(activeTerm, data?.audioUrl);
   };
 
   const handleSave = async () => {
@@ -117,7 +119,7 @@ export function WordPopover({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <h3 className="text-lg font-semibold tracking-tight truncate">{word}</h3>
+          <h3 className="text-lg font-semibold tracking-tight truncate">{activeTerm}</h3>
           {data?.phonetic && (
             <span className="text-xs font-mono text-neutral-500 dark:text-neutral-400">
               {data.phonetic}
@@ -176,6 +178,24 @@ export function WordPopover({
               <p className="text-sm text-neutral-500">Không tìm thấy định nghĩa cho từ này.</p>
             )
           )}
+
+          {data.phraseInSentence &&
+            data.phraseInSentence.toLowerCase() !== activeTerm.toLowerCase() && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span className="text-xs text-neutral-500">Cụm trong câu</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSavedLocal(false);
+                    setActiveTerm(data.phraseInSentence!);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/80 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold text-neutral-900 dark:text-neutral-100 transition-colors"
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>{data.phraseInSentence}</span>
+                </button>
+              </div>
+            )}
 
           {showSentenceTrans && (
             <div className="text-xs px-3 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800/80 text-neutral-600 dark:text-neutral-300">

@@ -893,6 +893,8 @@ struct LookupResult {
     vi_meaning: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     sentence_translation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phrase_in_sentence: Option<String>,
 }
 
 async fn fetch_dict(http: &reqwest::Client, word: &str) -> (String, String, String, Vec<DefinitionItem>) {
@@ -1052,8 +1054,8 @@ async fn lookup_gemini(http: &reqwest::Client, api_key: &str, word: &str, senten
     }
     let prompt = if !sentence.is_empty() {
         format!(
-            "You are an English-Vietnamese dictionary for Vietnamese learners of English.\nTarget word: \"{}\"\nContext sentence: \"{}\"\nRules:\n- Use simple, clear, everyday Vietnamese that is easy to understand and easy to learn.\n- Stay faithful and close to the original meaning and structure so learners can map English to Vietnamese easily.\n- Translate idioms/slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing.\n\nReturn JSON only:\n- \"phonetic\": IPA transcription of \"{}\"\n- \"partOfSpeech\": part of speech in this context\n- \"viMeaning\": short, clear, direct Vietnamese meaning (1-4 words) of \"{}\" in this exact context\n- \"definitionEn\": one short, simple English definition matching this context\n- \"sentenceTranslation\": clear, faithful, easy-to-understand Vietnamese translation of the full context sentence",
-            word, sentence, word, word
+            "You are an English-Vietnamese dictionary for Vietnamese learners of English.\nTarget word: \"{}\"\nContext sentence: \"{}\"\nRules:\n- Use simple, clear, everyday Vietnamese that is easy to understand and easy to learn.\n- Stay faithful and close to the original meaning and structure so learners can map English to Vietnamese easily.\n- Translate idioms/slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing.\n\nReturn JSON only:\n- \"phonetic\": IPA transcription of \"{}\"\n- \"partOfSpeech\": part of speech in this context\n- \"viMeaning\": short, clear, direct Vietnamese meaning (1-4 words) of \"{}\" in this exact context\n- \"definitionEn\": one short, simple English definition matching this context\n- \"sentenceTranslation\": clear, faithful, easy-to-understand Vietnamese translation of the full context sentence\n- \"phraseInSentence\": if \"{}\" is part of a natural 2-4 word collocation, compound noun, phrasal verb, or idiom in this sentence (e.g. \"software engineer\", \"show of hands\", \"turn into\"), return that exact phrase; otherwise \"\"",
+            word, sentence, word, word, word
         )
     } else {
         format!(
@@ -1517,7 +1519,7 @@ async fn lookup_word(
     let api_key = user.api_key;
     let has_gemini = !api_key.is_empty();
     let cache_key = if has_gemini {
-        format!("gemini:v4:{}::{}", word, sentence)
+        format!("gemini:v5:{}::{}", word, sentence)
     } else {
         word.clone()
     };
@@ -1599,6 +1601,15 @@ async fn lookup_word(
                 }
             }
         }
+        let phrase_in_sentence = g
+            .get("phraseInSentence")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| {
+                !s.is_empty()
+                    && !s.eq_ignore_ascii_case(&word)
+                    && (2..=4).contains(&s.split_whitespace().count())
+            });
         let result = LookupResult {
             word: word.clone(),
             phonetic: g.get("phonetic").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or(dict.0),
@@ -1607,6 +1618,7 @@ async fn lookup_word(
             definitions,
             vi_meaning: g.get("viMeaning").and_then(|v| v.as_str()).unwrap_or("").to_string(),
             sentence_translation,
+            phrase_in_sentence,
         };
         if let Ok(db) = state.db.lock() {
             let _ = db.execute(
@@ -1626,6 +1638,7 @@ async fn lookup_word(
         definitions: dict.3,
         vi_meaning: vi_meaning.clone(),
         sentence_translation: None,
+        phrase_in_sentence: None,
     };
 
     if !result.definitions.is_empty() || !vi_meaning.is_empty() {

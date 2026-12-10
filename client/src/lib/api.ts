@@ -39,6 +39,7 @@ export interface LookupResponse {
   definitions: Array<{ partOfSpeech: string; definition: string; example?: string }>;
   viMeaning: string;
   sentenceTranslation?: string;
+  phraseInSentence?: string;
 }
 
 export interface VocabItem {
