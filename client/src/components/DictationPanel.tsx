@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Eye, EyeOff, Lightbulb, RotateCcw } from 'lucide-react';
-import { compareSentence, getNextHint, type DiffToken } from '../lib/diff';
+import { compareSentence, getNextHint, type DiffToken, type HintInfo } from '../lib/diff';
 import { api, type Segment } from '../lib/api';
 
 interface DictationPanelProps {
@@ -25,6 +25,7 @@ export function DictationPanel({
   const [input, setInput] = useState('');
   const [result, setResult] = useState<{ tokens: DiffToken[]; score: number } | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
+  const [hint, setHint] = useState<(HintInfo & { full: boolean }) | null>(null);
   const [translation, setTranslation] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -32,6 +33,7 @@ export function DictationPanel({
     setInput('');
     setResult(null);
     setShowAnswer(false);
+    setHint(null);
     setTranslation('');
     inputRef.current?.focus();
   }, [segment.idx]);
@@ -63,8 +65,14 @@ export function DictationPanel({
   };
 
   const handleHint = () => {
-    setInput((prev) => getNextHint(segment.text, prev));
-    setResult(null);
+    const next = getNextHint(segment.text, input);
+    if (!next) {
+      setHint(null);
+    } else if (hint && hint.index === next.index && !hint.full) {
+      setHint({ ...next, full: true });
+    } else {
+      setHint({ ...next, full: false });
+    }
     inputRef.current?.focus({ preventScroll: true });
   };
 
@@ -160,6 +168,20 @@ export function DictationPanel({
           <span>Nghe lại</span>
         </button>
       </div>
+
+      {hint && (
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+          <span>
+            Gợi ý từ #{hint.index}:{' '}
+            <strong className="font-mono tracking-wider">
+              {hint.full ? hint.word : `${hint.masked} (${hint.length} ký tự)`}
+            </strong>
+          </span>
+          {!hint.full && (
+            <span className="text-[11px] opacity-75 shrink-0">Bấm lần nữa để hiện từ</span>
+          )}
+        </div>
+      )}
 
       {result && (
         <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60 p-4 space-y-3">

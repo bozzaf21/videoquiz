@@ -209,18 +209,29 @@ export function compareSentence(expected: string, input: string): {
   return { tokens, score };
 }
 
-export function getNextHint(expected: string, currentInput: string): string {
+export interface HintInfo {
+  index: number;
+  word: string;
+  masked: string;
+  length: number;
+}
+
+export function getNextHint(expected: string, currentInput: string): HintInfo | null {
   const expWords = tokenizeWords(expected);
   const typedWords = tokenizeWords(currentInput);
 
   for (let i = 0; i < expWords.length; i++) {
     const typed = typedWords[i];
     if (!typed || !isWordMatch(normalizeWord(typed), normalizeWord(expWords[i]))) {
-      const prefix = typedWords.slice(0, i);
-      return [...prefix, expWords[i]].join(' ') + ' ';
+      const clean = expWords[i].replace(/^[^a-zA-Z0-9']+|[^a-zA-Z0-9']+$/g, '') || expWords[i];
+      const chars = Array.from(clean);
+      const masked = chars
+        .map((ch, idx) => (idx === 0 || ch === "'" || ch === '-' ? ch : '_'))
+        .join(' ');
+      return { index: i + 1, word: clean, masked, length: chars.length };
     }
   }
-  return currentInput;
+  return null;
 }
 
 export function formatTime(sec: number): string {
