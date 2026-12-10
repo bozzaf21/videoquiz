@@ -165,7 +165,7 @@ async fn check_update(State(state): State<SharedState>) -> Json<Value> {
     Json(json!({
         "currentVersion": current,
         "latestVersion": rel.latest_version,
-        "hasUpdate": is_newer && !rel.download_url.is_empty(),
+        "hasUpdate": cfg!(target_os = "windows") && is_newer && !rel.download_url.is_empty(),
         "downloadUrl": rel.download_url,
         "releaseUrl": rel.release_url,
     }))
