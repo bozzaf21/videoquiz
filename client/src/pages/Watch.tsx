@@ -58,7 +58,13 @@ export function Watch({ onVocabChanged }: WatchProps) {
   const [lookup, setLookup] = useState<{ word: string; sentence: string } | null>(null);
   const [showBottomSub, setShowBottomSub] = useState(() => localStorage.getItem('echoline_bottom_sub') !== '0');
   const [showSidePanel, setShowSidePanel] = useState(() => localStorage.getItem('echoline_side_panel') !== '0');
-  const [showTrans, setShowTrans] = useState(false);
+  const [showTrans, setShowTrans] = useState(() => localStorage.getItem('echoline_show_trans') === '1');
+  const toggleTrans = () =>
+    setShowTrans((v) => {
+      const next = !v;
+      localStorage.setItem('echoline_show_trans', next ? '1' : '0');
+      return next;
+    });
   const [transMap, setTransMap] = useState<Record<string, string>>({});
   const [translating, setTranslating] = useState(false);
 
@@ -361,9 +367,9 @@ export function Watch({ onVocabChanged }: WatchProps) {
               <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={() => setShowTrans((v) => !v)}
+                  onClick={toggleTrans}
                   aria-pressed={showTrans}
-                  title="Dịch câu hiện tại"
+                  title="Bật/tắt dịch phụ đề"
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                     showTrans
                       ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
@@ -452,6 +458,23 @@ export function Watch({ onVocabChanged }: WatchProps) {
                   {s}x
                 </button>
               ))}
+
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleTrans}
+                aria-pressed={showTrans}
+                title="Bật/tắt dịch phụ đề"
+                className={`p-1.5 rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-medium ${
+                  showTrans
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <Languages className="w-4 h-4" />
+                <span className="hidden sm:inline">Dịch</span>
+              </button>
 
               <span className="hidden lg:inline-block w-px h-4 bg-neutral-200 dark:bg-neutral-800 mx-1" />
 
@@ -563,6 +586,11 @@ export function Watch({ onVocabChanged }: WatchProps) {
                           onSelectWord={(word, sentence) => setLookup({ word, sentence })}
                         />
                       </p>
+                      {showTrans && (transMap[seg.text] || (isActive && translating)) && (
+                        <p className="text-xs leading-relaxed text-amber-600 dark:text-amber-300 mt-1">
+                          {transMap[seg.text] || 'Đang dịch...'}
+                        </p>
+                      )}
                     </div>
                   );
                 })}
