@@ -70,10 +70,18 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
   }, [loadStats]);
 
   useEffect(() => {
+    const q = search.trim();
+    if (!q) {
+      setItems([]);
+      setTotal(0);
+      setHasMore(false);
+      setLoading(false);
+      return;
+    }
     setPage(1);
     setLoading(true);
     api
-      .getWordBank({ tier, level, status, search, page: 1, limit: 25 })
+      .getWordBank({ tier, level, status, search: q, page: 1, limit: 25 })
       .then((res) => {
         setItems(res.items);
         setTotal(res.total);
@@ -432,9 +440,14 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
         </div>
       </div>
 
-      {/* Word grid */}
-      {loading ? (
-        <p className="text-sm text-neutral-500 py-8">Đang tải kho từ vựng...</p>
+      {/* Word grid (only shown when searching) */}
+      {!search.trim() ? (
+        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500">
+          Nhập từ vào ô tìm kiếm để tra nhanh trong kho, hoặc bấm nút{' '}
+          <span className="font-semibold text-neutral-700 dark:text-neutral-300">Học từ mới</span> ở trên để bắt đầu.
+        </div>
+      ) : loading ? (
+        <p className="text-sm text-neutral-500 py-8">Đang tìm từ...</p>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500">
           Không tìm thấy từ nào phù hợp bộ lọc.
