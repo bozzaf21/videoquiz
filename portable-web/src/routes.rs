@@ -2281,7 +2281,8 @@ async fn list_word_bank(
                 EXISTS(SELECT 1 FROM lookup_cache lc WHERE lc.word = 'deep:v1:' || lower(wb.word)) AS is_cached
          FROM word_bank wb
          LEFT JOIN vocab_items vi ON vi.user_id = ?1 AND lower(vi.word) = lower(wb.word){}
-         ORDER BY wb.id ASC LIMIT ?{} OFFSET ?{}",
+         ORDER BY CASE wb.level WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 ELSE 6 END ASC, lower(wb.word) ASC
+         LIMIT ?{} OFFSET ?{}",
         where_sql, lim_idx, off_idx
     );
     let refs_page: Vec<&dyn rusqlite::ToSql> = page_vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
@@ -2407,6 +2408,7 @@ async fn get_word_bank_detail(
 #[derive(Deserialize)]
 struct FromBankBody {
     word: Option<String>,
+    status: Option<String>,
 }
 
 async fn add_vocab_from_bank(
@@ -2465,19 +2467,27 @@ async fn add_vocab_from_bank(
         .unwrap_or("")
         .to_string();
 
-    let now_iso = chrono::Utc::now().to_rfc3339();
+    let target_status = match body.status.as_deref() {
+        Some("mastered") => "mastered",
+        _ => "learning",
+    };
+    let next_review: Option<String> = if target_status == "mastered" {
+        None
+    } else {
+        Some(chrono::Utc::now().to_rfc3339())
+    };
     db.execute(
         "INSERT INTO vocab_items (user_id, word, phonetic, part_of_speech, meaning, vi_meaning, example_sentence, status, next_review, source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'learning', ?8, 'word_bank')
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'word_bank')
          ON CONFLICT(user_id, word) DO UPDATE SET
            phonetic = CASE WHEN excluded.phonetic != '' THEN excluded.phonetic ELSE vocab_items.phonetic END,
            part_of_speech = CASE WHEN excluded.part_of_speech != '' THEN excluded.part_of_speech ELSE vocab_items.part_of_speech END,
            meaning = CASE WHEN excluded.meaning != '' THEN excluded.meaning ELSE vocab_items.meaning END,
            vi_meaning = CASE WHEN excluded.vi_meaning != '' THEN excluded.vi_meaning ELSE vocab_items.vi_meaning END,
            example_sentence = CASE WHEN excluded.example_sentence != '' THEN excluded.example_sentence ELSE vocab_items.example_sentence END,
-           status = CASE WHEN vocab_items.status = 'new' THEN 'learning' ELSE vocab_items.status END,
-           next_review = COALESCE(vocab_items.next_review, excluded.next_review)",
-        params![user.id, word, phonetic, pos, meaning, vi_meaning, example, now_iso],
+           status = CASE WHEN excluded.status = 'mastered' THEN 'mastered' WHEN vocab_items.status = 'new' THEN 'learning' ELSE vocab_items.status END,
+           next_review = CASE WHEN excluded.status = 'mastered' THEN NULL ELSE COALESCE(vocab_items.next_review, excluded.next_review) END",
+        params![user.id, word, phonetic, pos, meaning, vi_meaning, example, target_status, next_review],
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 

@@ -232,10 +232,10 @@ export const api = {
       meta: { word: string; pos: string; level: string; tier: string; status: string };
       result: DeepLookupEntry;
     }>(`/api/word-bank/${encodeURIComponent(word)}`),
-  addVocabFromBank: (word: string) =>
+  addVocabFromBank: (word: string, status: 'learning' | 'mastered' = 'learning') =>
     request<{ item: VocabItem }>('/api/vocab/from-bank', {
       method: 'POST',
-      body: JSON.stringify({ word }),
+      body: JSON.stringify({ word, status }),
     }),
   saveProgress: (payload: {
     video_id: number;

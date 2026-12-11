@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, Check, Volume2, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Check, CheckCheck, Volume2, X } from 'lucide-react';
 import { type DeepLookupEntry } from '../lib/api';
 import { speakWord } from '../lib/audio';
 
@@ -39,9 +39,18 @@ interface DeepWordCardProps {
   isSaved: boolean;
   savingCard: boolean;
   onAddToVocab: () => void;
+  isMastered?: boolean;
+  onMarkMastered?: () => void;
 }
 
-export function DeepWordCard({ entry, isSaved, savingCard, onAddToVocab }: DeepWordCardProps) {
+export function DeepWordCard({
+  entry,
+  isSaved,
+  savingCard,
+  onAddToVocab,
+  isMastered,
+  onMarkMastered,
+}: DeepWordCardProps) {
   const jumpTabs = [
     { id: 'exam', label: 'Bài thi', show: entry.usage.length > 0 },
     { id: 'syn', label: 'Đồng nghĩa', show: entry.paraphrases.length > 0 || entry.antonyms.length > 0 },
@@ -87,21 +96,46 @@ export function DeepWordCard({ entry, isSaved, savingCard, onAddToVocab }: DeepW
         </div>
 
         <div className="shrink-0 flex flex-col items-start sm:items-end gap-1.5">
-          <button
-            type="button"
-            onClick={onAddToVocab}
-            disabled={isSaved || savingCard}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-              isSaved
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                : 'bg-white text-neutral-900 hover:opacity-90'
-            }`}
-          >
-            {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
-            <span>{isSaved ? 'Đã có trong sổ từ' : savingCard ? 'Đang lưu...' : 'Thêm vào sổ từ'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onAddToVocab}
+              disabled={isSaved || savingCard}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                isSaved
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                  : 'bg-white text-neutral-900 hover:opacity-90'
+              }`}
+            >
+              {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
+              <span>
+                {isMastered
+                  ? 'Đã thuộc'
+                  : isSaved
+                    ? 'Đã vào đang học'
+                    : savingCard
+                      ? 'Đang lưu...'
+                      : 'Thêm vào sổ từ'}
+              </span>
+            </button>
+            {onMarkMastered && !isMastered && (
+              <button
+                type="button"
+                onClick={onMarkMastered}
+                disabled={savingCard}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 text-neutral-200 hover:bg-emerald-500/25 hover:text-emerald-200 border border-white/15 transition-colors disabled:opacity-50"
+              >
+                <CheckCheck className="w-4 h-4" />
+                <span>Đã thuộc (bỏ qua)</span>
+              </button>
+            )}
+          </div>
           <span className="text-[11px] text-neutral-400">
-            {isSaved ? 'Đã thêm vào Sổ từ vựng & Ôn tập SRS.' : 'Lưu để ôn tập bằng Spaced Repetition.'}
+            {isMastered
+              ? 'Đã đánh dấu thuộc — bỏ qua khỏi lịch ôn.'
+              : isSaved
+                ? 'Đã thêm vào Đang học & Ôn tập SRS.'
+                : 'Lưu để ôn tập bằng Spaced Repetition.'}
           </span>
         </div>
       </header>

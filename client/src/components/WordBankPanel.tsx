@@ -41,11 +41,13 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
   // Study session / detail state
   const [sessionWords, setSessionWords] = useState<WordBankItem[]>([]);
   const [sessionIdx, setSessionIdx] = useState(0);
+  const [inSession, setInSession] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [savingCard, setSavingCard] = useState(false);
   const [startingSession, setStartingSession] = useState(false);
   const detailCacheRef = useRef<Record<string, DeepLookupEntry>>({});
+  const autoSavedRef = useRef<Set<string>>(new Set());
   const [currentEntry, setCurrentEntry] = useState<DeepLookupEntry | null>(null);
 
   const loadStats = useCallback(() => {
@@ -122,11 +124,28 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
     }
   }, []);
 
+  const saveWordStatus = useCallback(
+    async (word: string, nextStatus: 'learning' | 'mastered') => {
+      await api.addVocabFromBank(word, nextStatus);
+      const wLower = word.toLowerCase();
+      setSessionWords((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: nextStatus } : x)));
+      setItems((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: nextStatus } : x)));
+      loadStats();
+      onVocabChanged();
+    },
+    [loadStats, onVocabChanged]
+  );
+
   useEffect(() => {
     if (!activeWordItem) return;
     let cancelled = false;
     void fetchWordDetail(activeWordItem.word, false).then((loaded) => {
       if (cancelled || !loaded) return;
+      const key = activeWordItem.word.toLowerCase();
+      if (inSession && activeWordItem.status === 'unlearned' && !autoSavedRef.current.has(key)) {
+        autoSavedRef.current.add(key);
+        void saveWordStatus(activeWordItem.word, 'learning').catch(() => {});
+      }
       const next = sessionWords[sessionIdx + 1];
       if (next && !detailCacheRef.current[next.word.toLowerCase()]) {
         void fetchWordDetail(next.word, true);
@@ -135,7 +154,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeWordItem, sessionIdx, sessionWords, fetchWordDetail]);
+  }, [activeWordItem, inSession, sessionIdx, sessionWords, fetchWordDetail, saveWordStatus]);
 
   const handleStart15 = async () => {
     if (startingSession) return;
@@ -143,6 +162,8 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
     try {
       const res = await api.getWordBank({ tier, level, status: 'unlearned', search, page: 1, limit: 15 });
       if (res.items.length > 0) {
+        autoSavedRef.current.clear();
+        setInSession(true);
         setSessionWords(res.items);
         setSessionIdx(0);
       }
@@ -155,12 +176,20 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
     if (!activeWordItem || savingCard || activeWordItem.status !== 'unlearned') return;
     setSavingCard(true);
     try {
-      await api.addVocabFromBank(activeWordItem.word);
-      const wLower = activeWordItem.word.toLowerCase();
-      setSessionWords((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: 'learning' } : x)));
-      setItems((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: 'learning' } : x)));
-      loadStats();
-      onVocabChanged();
+      await saveWordStatus(activeWordItem.word, 'learning');
+    } finally {
+      setSavingCard(false);
+    }
+  };
+
+  const handleMarkMastered = async () => {
+    if (!activeWordItem || savingCard || activeWordItem.status === 'mastered') return;
+    setSavingCard(true);
+    try {
+      await saveWordStatus(activeWordItem.word, 'mastered');
+      if (inSession && sessionIdx < sessionWords.length - 1) {
+        setSessionIdx((i) => i + 1);
+      }
     } finally {
       setSavingCard(false);
     }
@@ -245,8 +274,10 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
           <DeepWordCard
             entry={currentEntry}
             isSaved={isSaved}
+            isMastered={activeWordItem.status === 'mastered'}
             savingCard={savingCard}
             onAddToVocab={handleAddCurrent}
+            onMarkMastered={handleMarkMastered}
           />
         )}
       </div>
@@ -369,6 +400,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                   key={w.id}
                   type="button"
                   onClick={() => {
+                    setInSession(false);
                     setSessionWords([w]);
                     setSessionIdx(0);
                   }}
