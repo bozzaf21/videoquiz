@@ -328,6 +328,8 @@ pub async fn prepare_whisper_chunks(youtube_id: &str) -> Result<Vec<(i64, f64, S
             "segment",
             "-segment_time",
             &CHUNK_SECONDS.to_string(),
+            "-reset_timestamps",
+            "1",
         ]);
         if is_m4a {
             ff_cmd.args(["-c:a", "copy"]);
@@ -511,9 +513,14 @@ pub fn spawn_whisper_worker(state: SharedState) {
                 let Ok(db) = state.db.lock() else { continue };
                 let id = db
                     .query_row(
-                        "SELECT id FROM whisper_jobs
-                         WHERE status = 'pending' AND (next_retry_at IS NULL OR next_retry_at <= datetime('now'))
-                         ORDER BY video_id ASC, chunk_idx ASC LIMIT 1",
+                        "SELECT id FROM whisper_jobs j
+                         WHERE j.status = 'pending'
+                           AND (j.next_retry_at IS NULL OR j.next_retry_at <= datetime('now'))
+                           AND NOT EXISTS (
+                               SELECT 1 FROM whisper_jobs p
+                               WHERE p.video_id = j.video_id AND p.status = 'processing'
+                           )
+                         ORDER BY j.video_id ASC, j.chunk_idx ASC LIMIT 1",
                         [],
                         |r| r.get(0),
                     )

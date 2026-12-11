@@ -676,7 +676,7 @@ async fn get_video(State(state): State<SharedState>, headers: HeaderMap, Path(id
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "Không tìm thấy video."))?;
 
     let mut seg_stmt = db
-        .prepare("SELECT id, idx, start_sec, end_sec, text FROM segments WHERE video_id = ?1 ORDER BY idx ASC")
+        .prepare("SELECT id, idx, start_sec, end_sec, text FROM segments WHERE video_id = ?1 ORDER BY start_sec ASC, idx ASC")
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let segments: Vec<Value> = seg_stmt
         .query_map(params![id], |r| {
