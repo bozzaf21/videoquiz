@@ -29,6 +29,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
   const [tier, setTier] = useState<'core_3000' | 'advanced_2000'>('core_3000');
   const [level, setLevel] = useState('ALL');
   const [status, setStatus] = useState<'all' | 'unlearned' | 'learning' | 'mastered'>('all');
+  const [showList, setShowList] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<WordBankItem[]>([]);
@@ -71,7 +72,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
 
   useEffect(() => {
     const q = search.trim();
-    if (!q) {
+    if (!q && !showList) {
       setItems([]);
       setTotal(0);
       setHasMore(false);
@@ -89,7 +90,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [tier, level, status, search]);
+  }, [tier, level, status, search, showList]);
 
   const loadMore = () => {
     if (loadingMore || !hasMore) return;
@@ -383,9 +384,12 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
             <button
               key={s.key}
               type="button"
-              onClick={() => setStatus(s.key)}
+              onClick={() => {
+                setStatus(s.key);
+                setShowList(true);
+              }}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                status === s.key
+                showList && status === s.key
                   ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
                   : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400'
               }`}
@@ -440,14 +444,14 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
         </div>
       </div>
 
-      {/* Word grid (only shown when searching) */}
-      {!search.trim() ? (
+      {/* Word grid (shown when searching or after clicking a status filter) */}
+      {!search.trim() && !showList ? (
         <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500">
-          Nhập từ vào ô tìm kiếm để tra nhanh trong kho, hoặc bấm nút{' '}
-          <span className="font-semibold text-neutral-700 dark:text-neutral-300">Học từ mới</span> ở trên để bắt đầu.
+          Nhập từ vào ô tìm kiếm, chọn trạng thái (<span className="font-medium">Tất cả / Chưa học / Đang học / Đã thuộc</span>) để xem danh sách, hoặc bấm{' '}
+          <span className="font-semibold text-neutral-700 dark:text-neutral-300">Học từ mới</span> ở trên.
         </div>
       ) : loading ? (
-        <p className="text-sm text-neutral-500 py-8">Đang tìm từ...</p>
+        <p className="text-sm text-neutral-500 py-8">Đang tải danh sách từ...</p>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500">
           Không tìm thấy từ nào phù hợp bộ lọc.
