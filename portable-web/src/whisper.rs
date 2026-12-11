@@ -13,7 +13,149 @@ pub enum TranscribeErr {
     Other(String),
 }
 
+const MAX_SUB_WORDS: usize = 16;
+const MAX_SUB_CHARS: usize = 95;
+const MAX_SUB_SECS: f64 = 7.0;
+const PAUSE_SPLIT_SECS: f64 = 0.8;
+
+fn append_word_token(buf: &mut String, token: &str) {
+    if buf.is_empty() {
+        buf.push_str(token);
+    } else if token.starts_with(|c: char| matches!(c, '.' | ',' | '?' | '!' | ';' | ':' | '\'' | '’' | ')' | ']')) {
+        buf.push_str(token);
+    } else {
+        buf.push(' ');
+        buf.push_str(token);
+    }
+}
+
+fn is_sentence_end(token: &str) -> bool {
+    let clean = token.trim_end_matches(|c: char| matches!(c, '"' | '\'' | '”' | '’' | ')'));
+    if clean.ends_with('?') || clean.ends_with('!') {
+        return true;
+    }
+    if clean.ends_with('.') && !clean.ends_with("..") {
+        let lower = clean.to_ascii_lowercase();
+        return !matches!(lower.as_str(), "mr." | "mrs." | "ms." | "dr." | "prof." | "vs." | "etc.");
+    }
+    false
+}
+
+fn group_whisper_words(words: &[Value], offset_sec: f64) -> Vec<ParsedSegment> {
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut count = 0usize;
+    let mut seg_start = 0.0f64;
+    let mut seg_end = 0.0f64;
+
+    for item in words {
+        let token = item.get("word").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if token.is_empty() {
+            continue;
+        }
+        let w_start = item.get("start").and_then(|v| v.as_f64()).unwrap_or(seg_end) + offset_sec;
+        let w_end = item.get("end").and_then(|v| v.as_f64()).unwrap_or(w_start + 0.3) + offset_sec;
+
+        if !buf.is_empty() && count >= 3 && (w_start - seg_end) >= PAUSE_SPLIT_SECS {
+            out.push(ParsedSegment {
+                start_sec: seg_start.max(0.0),
+                end_sec: seg_end.max(seg_start + 0.3),
+                text: std::mem::take(&mut buf),
+            });
+            count = 0;
+        }
+
+        if buf.is_empty() {
+            seg_start = w_start.max(0.0);
+        }
+        append_word_token(&mut buf, token);
+        count += 1;
+        seg_end = w_end.max(seg_start + 0.2);
+
+        let is_clause = token.ends_with(|c| matches!(c, ',' | ';' | ':'));
+        let should_flush = (count >= 2 && is_sentence_end(token))
+            || (is_clause && (count >= 8 || buf.len() >= 55))
+            || count >= MAX_SUB_WORDS
+            || buf.len() >= MAX_SUB_CHARS
+            || (seg_end - seg_start) >= MAX_SUB_SECS;
+
+        if should_flush {
+            out.push(ParsedSegment {
+                start_sec: seg_start.max(0.0),
+                end_sec: seg_end.max(seg_start + 0.3),
+                text: std::mem::take(&mut buf),
+            });
+            count = 0;
+        }
+    }
+
+    if !buf.is_empty() {
+        out.push(ParsedSegment {
+            start_sec: seg_start.max(0.0),
+            end_sec: seg_end.max(seg_start + 0.3),
+            text: buf,
+        });
+    }
+    out
+}
+
+fn split_long_segment(start_sec: f64, end_sec: f64, text: &str) -> Vec<ParsedSegment> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.len() <= MAX_SUB_WORDS && text.len() <= MAX_SUB_CHARS {
+        return vec![ParsedSegment {
+            start_sec: start_sec.max(0.0),
+            end_sec: end_sec.max(start_sec + 0.3),
+            text: text.to_string(),
+        }];
+    }
+
+    let mut chunks: Vec<String> = Vec::new();
+    let mut cur: Vec<&str> = Vec::new();
+    let mut cur_len = 0usize;
+    for w in words {
+        cur_len += w.len() + if cur.is_empty() { 0 } else { 1 };
+        cur.push(w);
+        let is_clause = w.ends_with(|c| matches!(c, ',' | ';' | ':'));
+        let flush = (cur.len() >= 3 && is_sentence_end(w))
+            || (is_clause && (cur.len() >= 8 || cur_len >= 55))
+            || cur.len() >= MAX_SUB_WORDS
+            || cur_len >= MAX_SUB_CHARS;
+        if flush {
+            chunks.push(cur.join(" "));
+            cur.clear();
+            cur_len = 0;
+        }
+    }
+    if !cur.is_empty() {
+        chunks.push(cur.join(" "));
+    }
+
+    let total_chars: usize = chunks.iter().map(|c| c.len().max(1)).sum();
+    let total_dur = (end_sec - start_sec).max(0.3 * chunks.len() as f64);
+    let mut t = start_sec.max(0.0);
+    chunks
+        .into_iter()
+        .map(|chunk| {
+            let dur = total_dur * (chunk.len().max(1) as f64 / total_chars.max(1) as f64);
+            let s = t;
+            t += dur;
+            ParsedSegment {
+                start_sec: s,
+                end_sec: t.max(s + 0.3),
+                text: chunk,
+            }
+        })
+        .collect()
+}
+
 pub fn parse_whisper_segments(val: &Value, offset_sec: f64) -> Vec<ParsedSegment> {
+    if let Some(words) = val.get("words").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
+        let grouped = group_whisper_words(words, offset_sec);
+        if !grouped.is_empty() {
+            return clamp_overlaps(grouped);
+        }
+    }
+
     let mut out = Vec::new();
     if let Some(arr) = val.get("segments").and_then(|v| v.as_array()) {
         for item in arr {
@@ -21,25 +163,16 @@ pub fn parse_whisper_segments(val: &Value, offset_sec: f64) -> Vec<ParsedSegment
                 .get("text")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
-                .trim()
-                .to_string();
+                .trim();
             if text.is_empty() {
                 continue;
             }
             let start = item.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0) + offset_sec;
             let end = item.get("end").and_then(|v| v.as_f64()).unwrap_or(start + 2.0) + offset_sec;
-            out.push(ParsedSegment {
-                start_sec: start.max(0.0),
-                end_sec: end.max(start + 0.3),
-                text,
-            });
+            out.extend(split_long_segment(start, end, text));
         }
     } else if let Some(text) = val.get("text").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
-        out.push(ParsedSegment {
-            start_sec: offset_sec,
-            end_sec: offset_sec + 5.0,
-            text: text.to_string(),
-        });
+        out.extend(split_long_segment(offset_sec, offset_sec + 5.0, text));
     }
     clamp_overlaps(out)
 }
@@ -52,6 +185,7 @@ pub fn build_multipart_body(boundary: &str, audio_bytes: &[u8], filename: &str, 
     push_field("model", "whisper-large-v3-turbo");
     push_field("response_format", "verbose_json");
     push_field("timestamp_granularities[]", "segment");
+    push_field("timestamp_granularities[]", "word");
     push_field(
         "prompt",
         "Hello, welcome. Let's transcribe clearly with proper capitalization and punctuation.",
@@ -428,6 +562,49 @@ mod tests {
         let s = String::from_utf8_lossy(&body);
         assert!(s.contains("whisper-large-v3-turbo"));
         assert!(s.contains("verbose_json"));
+        assert!(s.contains("word"));
         assert!(s.contains("AUDIO"));
+    }
+
+    #[test]
+    fn test_parse_whisper_words_splits_sentences_and_pauses() {
+        let v = json!({
+            "words": [
+                { "word": "So", "start": 0.0, "end": 0.2 },
+                { "word": "you", "start": 0.2, "end": 0.4 },
+                { "word": "can", "start": 0.4, "end": 0.6 },
+                { "word": "go", "start": 0.6, "end": 0.8 },
+                { "word": "brain", "start": 0.8, "end": 1.0 },
+                { "word": "dead,", "start": 1.0, "end": 1.2 },
+                { "word": "right?", "start": 1.2, "end": 1.5 },
+                { "word": "And", "start": 2.5, "end": 2.7 },
+                { "word": "they", "start": 2.7, "end": 2.9 },
+                { "word": "are", "start": 2.9, "end": 3.1 },
+                { "word": "fine.", "start": 3.1, "end": 3.4 }
+            ]
+        });
+        let segs = parse_whisper_segments(&v, 0.0);
+        assert_eq!(segs.len(), 2);
+        assert_eq!(segs[0].text, "So you can go brain dead, right?");
+        assert_eq!(segs[1].text, "And they are fine.");
+        assert_eq!(segs[1].start_sec, 2.5);
+    }
+
+    #[test]
+    fn test_split_long_segment_fallback() {
+        let v = json!({
+            "segments": [
+                {
+                    "start": 0.0,
+                    "end": 10.0,
+                    "text": "So you can go brain dead, right? And you know this happens when people fall in some ice. They are revived in some fortunate cases."
+                }
+            ]
+        });
+        let segs = parse_whisper_segments(&v, 0.0);
+        assert_eq!(segs.len(), 3);
+        assert_eq!(segs[0].text, "So you can go brain dead, right?");
+        assert_eq!(segs[1].text, "And you know this happens when people fall in some ice.");
+        assert_eq!(segs[2].text, "They are revived in some fortunate cases.");
     }
 }
