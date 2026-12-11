@@ -385,8 +385,12 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
               key={s.key}
               type="button"
               onClick={() => {
-                setStatus(s.key);
-                setShowList(true);
+                if (showList && status === s.key) {
+                  setShowList(false);
+                } else {
+                  setStatus(s.key);
+                  setShowList(true);
+                }
               }}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                 showList && status === s.key
