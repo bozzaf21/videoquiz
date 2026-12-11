@@ -41,6 +41,7 @@ interface DeepWordCardProps {
   onAddToVocab: () => void;
   isMastered?: boolean;
   onMarkMastered?: () => void;
+  hideSaveAction?: boolean;
 }
 
 export function DeepWordCard({
@@ -50,6 +51,7 @@ export function DeepWordCard({
   onAddToVocab,
   isMastered,
   onMarkMastered,
+  hideSaveAction,
 }: DeepWordCardProps) {
   const jumpTabs = [
     { id: 'exam', label: 'Bài thi', show: entry.usage.length > 0 },
@@ -95,49 +97,51 @@ export function DeepWordCard({
           )}
         </div>
 
-        <div className="shrink-0 flex flex-col items-start sm:items-end gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onAddToVocab}
-              disabled={isSaved || savingCard}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                isSaved
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                  : 'bg-white text-neutral-900 hover:opacity-90'
-              }`}
-            >
-              {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
-              <span>
-                {isMastered
-                  ? 'Đã thuộc'
-                  : isSaved
-                    ? 'Đã vào đang học'
-                    : savingCard
-                      ? 'Đang lưu...'
-                      : 'Thêm vào sổ từ'}
-              </span>
-            </button>
-            {onMarkMastered && !isMastered && (
+        {!hideSaveAction && (
+          <div className="shrink-0 flex flex-col items-start sm:items-end gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={onMarkMastered}
-                disabled={savingCard}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 text-neutral-200 hover:bg-emerald-500/25 hover:text-emerald-200 border border-white/15 transition-colors disabled:opacity-50"
+                onClick={onAddToVocab}
+                disabled={isSaved || savingCard}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                  isSaved
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-white text-neutral-900 hover:opacity-90'
+                }`}
               >
-                <CheckCheck className="w-4 h-4" />
-                <span>Đã thuộc (bỏ qua)</span>
+                {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
+                <span>
+                  {isMastered
+                    ? 'Đã thuộc'
+                    : isSaved
+                      ? 'Đã vào đang học'
+                      : savingCard
+                        ? 'Đang lưu...'
+                        : 'Thêm vào sổ từ'}
+                </span>
               </button>
-            )}
+              {onMarkMastered && !isMastered && (
+                <button
+                  type="button"
+                  onClick={onMarkMastered}
+                  disabled={savingCard}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 text-neutral-200 hover:bg-emerald-500/25 hover:text-emerald-200 border border-white/15 transition-colors disabled:opacity-50"
+                >
+                  <CheckCheck className="w-4 h-4" />
+                  <span>Đã thuộc (bỏ qua)</span>
+                </button>
+              )}
+            </div>
+            <span className="text-[11px] text-neutral-400">
+              {isMastered
+                ? 'Đã đánh dấu thuộc — bỏ qua khỏi lịch ôn.'
+                : isSaved
+                  ? 'Đã thêm vào Đang học & Ôn tập SRS.'
+                  : 'Lưu để ôn tập bằng Spaced Repetition.'}
+            </span>
           </div>
-          <span className="text-[11px] text-neutral-400">
-            {isMastered
-              ? 'Đã đánh dấu thuộc — bỏ qua khỏi lịch ôn.'
-              : isSaved
-                ? 'Đã thêm vào Đang học & Ôn tập SRS.'
-                : 'Lưu để ôn tập bằng Spaced Repetition.'}
-          </span>
-        </div>
+        )}
       </header>
 
       {jumpTabs.length > 1 && (

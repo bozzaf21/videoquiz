@@ -628,50 +628,58 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
       {detailOpen && current && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
           onClick={() => setDetailOpen(false)}
         >
           <div
-            className="relative w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-3xl shadow-2xl"
+            className="relative w-full max-w-3xl max-h-[88vh] flex flex-col rounded-3xl overflow-hidden shadow-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => setDetailOpen(false)}
               aria-label="Đóng chi tiết"
-              className="sticky top-3 float-right mr-3 mt-3 z-10 p-2 rounded-full bg-neutral-900/80 text-white hover:bg-neutral-800 border border-white/15"
+              className="absolute top-4 right-4 z-20 p-2 rounded-full bg-neutral-800/80 text-white hover:bg-neutral-700 border border-white/15 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
-            {detailLoading && (
-              <div className="rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 space-y-4 animate-pulse">
-                <div className="h-7 w-44 rounded-lg bg-neutral-200 dark:bg-neutral-800" />
-                <div className="h-4 w-72 rounded bg-neutral-200 dark:bg-neutral-800" />
-                <div className="grid sm:grid-cols-3 gap-3 pt-2">
-                  <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
-                  <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
-                  <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+            <div className="overflow-y-auto flex-1">
+              {detailLoading && (
+                <div className="p-6 space-y-4 animate-pulse">
+                  <div className="h-7 w-44 rounded-lg bg-neutral-200 dark:bg-neutral-800" />
+                  <div className="h-4 w-72 rounded bg-neutral-200 dark:bg-neutral-800" />
+                  <div className="grid sm:grid-cols-3 gap-3 pt-2">
+                    <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+                    <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+                    <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {!detailLoading && detailError && (
-              <div className="rounded-3xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-neutral-900 p-6 space-y-3">
-                <p className="text-sm text-rose-600 dark:text-rose-400">{detailError}</p>
-                <button
-                  type="button"
-                  onClick={() => void openDetailModal(current.word)}
-                  className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
-                >
-                  Thử lại
-                </button>
-              </div>
-            )}
+              {!detailLoading && detailError && (
+                <div className="p-6 space-y-3">
+                  <p className="text-sm text-rose-600 dark:text-rose-400">{detailError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void openDetailModal(current.word)}
+                    className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              )}
 
-            {!detailLoading && !detailError && detailEntry && (
-              <DeepWordCard entry={detailEntry} isSaved={true} savingCard={false} onAddToVocab={() => {}} />
-            )}
+              {!detailLoading && !detailError && detailEntry && (
+                <DeepWordCard
+                  entry={detailEntry}
+                  isSaved={true}
+                  savingCard={false}
+                  onAddToVocab={() => {}}
+                  hideSaveAction
+                />
+              )}
+            </div>
           </div>
         </div>
       )}
