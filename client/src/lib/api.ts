@@ -64,7 +64,25 @@ export interface VocabItem {
   last_reviewed?: string | null;
   next_review?: string | null;
   repetition_count?: number;
+  source?: 'video' | 'word_bank';
   created_at: string;
+}
+
+export interface WordBankItem {
+  id: number;
+  word: string;
+  pos: string;
+  level: string;
+  tier: 'core_3000' | 'advanced_2000';
+  status: 'unlearned' | 'learning' | 'mastered';
+  cached: boolean;
+}
+
+export interface WordBankTierStats {
+  total: number;
+  learning: number;
+  mastered: number;
+  levels: Record<string, { total: number; learning: number; mastered: number }>;
 }
 
 export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
@@ -182,6 +200,43 @@ export const api = {
       body: JSON.stringify({ status }),
     }),
   deleteVocab: (id: number) => request<{ deleted: boolean }>(`/api/vocab/${id}`, { method: 'DELETE' }),
+  getWordBank: (params: {
+    tier?: string;
+    level?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params.tier) q.set('tier', params.tier);
+    if (params.level) q.set('level', params.level);
+    if (params.status) q.set('status', params.status);
+    if (params.search) q.set('search', params.search);
+    if (params.page) q.set('page', String(params.page));
+    if (params.limit) q.set('limit', String(params.limit));
+    return request<{
+      items: WordBankItem[];
+      total: number;
+      page: number;
+      limit: number;
+      hasMore: boolean;
+    }>(`/api/word-bank?${q.toString()}`);
+  },
+  getWordBankStats: () =>
+    request<{ tiers: Record<string, WordBankTierStats> }>('/api/word-bank/stats'),
+  getWordBankDetail: (word: string) =>
+    request<{
+      ok: boolean;
+      cached: boolean;
+      meta: { word: string; pos: string; level: string; tier: string; status: string };
+      result: DeepLookupEntry;
+    }>(`/api/word-bank/${encodeURIComponent(word)}`),
+  addVocabFromBank: (word: string) =>
+    request<{ item: VocabItem }>('/api/vocab/from-bank', {
+      method: 'POST',
+      body: JSON.stringify({ word }),
+    }),
   saveProgress: (payload: {
     video_id: number;
     segment_idx: number;

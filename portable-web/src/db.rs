@@ -1,12 +1,16 @@
 use rusqlite::{params, Connection};
+use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::atomic::AtomicI64;
 use std::sync::{Arc, Mutex};
+use tokio::sync::Notify;
 
 pub struct AppState {
     pub db: Mutex<Connection>,
     pub http: reqwest::Client,
     pub last_ping_ms: AtomicI64,
     pub bye_at_ms: AtomicI64,
+    pub lookup_inflight: Mutex<HashMap<String, Arc<Notify>>>,
 }
 
 pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
@@ -58,8 +62,19 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             next_review TEXT,
             repetition_count INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            source TEXT NOT NULL DEFAULT 'video',
             UNIQUE(user_id, word)
         );
+        CREATE TABLE IF NOT EXISTS word_bank (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            word TEXT NOT NULL UNIQUE,
+            pos TEXT NOT NULL DEFAULT '',
+            level TEXT NOT NULL,
+            tier TEXT NOT NULL,
+            short_vi TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_word_bank_tier_level ON word_bank(tier, level);
+        CREATE INDEX IF NOT EXISTS idx_word_bank_word ON word_bank(word);
         CREATE TABLE IF NOT EXISTS practice_progress (
             user_id TEXT NOT NULL DEFAULT 'local',
             video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
@@ -105,8 +120,10 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
         "#,
     )?;
 
+    let _ = conn.execute("ALTER TABLE vocab_items ADD COLUMN source TEXT NOT NULL DEFAULT 'video'", []);
     let _ = conn.execute("UPDATE whisper_jobs SET status = 'pending' WHERE status = 'processing'", []);
     seed_sample_videos(conn)?;
+    seed_word_bank(conn)?;
     Ok(())
 }
 
@@ -175,3 +192,69 @@ fn seed_sample_videos(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 pub type SharedState = Arc<AppState>;
+
+fn seed_word_bank(conn: &Connection) -> rusqlite::Result<()> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM word_bank", [], |r| r.get(0))?;
+    if count > 0 {
+        return Ok(());
+    }
+
+    let sources = [
+        ("core_3000", include_str!("../data/oxford_3000.json")),
+        ("advanced_2000", include_str!("../data/oxford_5000_exclusive.json")),
+    ];
+
+    conn.execute_batch("BEGIN IMMEDIATE;")?;
+    let res = (|| -> rusqlite::Result<()> {
+        let mut stmt = conn.prepare(
+            "INSERT INTO word_bank (word, pos, level, tier, short_vi)
+             VALUES (?1, ?2, ?3, ?4, NULL)
+             ON CONFLICT(word) DO NOTHING",
+        )?;
+        for (tier, raw) in sources {
+            let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
+                continue;
+            };
+            for (_k, item) in map {
+                let Some(word) = item.get("word").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let pos = item.get("type").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let level = item
+                    .get("cefr")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("B1")
+                    .trim()
+                    .to_ascii_uppercase();
+                stmt.execute(params![word, pos, level, tier])?;
+            }
+        }
+        Ok(())
+    })();
+    if res.is_ok() {
+        conn.execute_batch("COMMIT;")?;
+    } else {
+        let _ = conn.execute_batch("ROLLBACK;");
+    }
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::init_db;
+    use rusqlite::Connection;
+
+    #[test]
+    fn test_word_bank_seeds_oxford_5000_without_duplicates() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_db(&conn).unwrap();
+        let core: i64 = conn
+            .query_row("SELECT COUNT(*) FROM word_bank WHERE tier = 'core_3000'", [], |r| r.get(0))
+            .unwrap();
+        let adv: i64 = conn
+            .query_row("SELECT COUNT(*) FROM word_bank WHERE tier = 'advanced_2000'", [], |r| r.get(0))
+            .unwrap();
+        assert!(core >= 2800, "expected ~3000 core words, got {}", core);
+        assert!(adv >= 1800, "expected ~2000 advanced words, got {}", adv);
+    }
+}

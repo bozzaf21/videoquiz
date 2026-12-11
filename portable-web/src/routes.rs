@@ -51,9 +51,13 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/lookup/deep", post(deep_lookup))
         .route("/api/lookup/deep/recent", get(deep_lookup_recent))
         .route("/api/vocab/review", get(review_vocab))
+        .route("/api/vocab/from-bank", post(add_vocab_from_bank))
         .route("/api/vocab", get(list_vocab).post(save_vocab))
         .route("/api/vocab/{id}/review", post(submit_vocab_review))
         .route("/api/vocab/{id}", axum::routing::patch(patch_vocab).delete(delete_vocab))
+        .route("/api/word-bank", get(list_word_bank))
+        .route("/api/word-bank/stats", get(word_bank_stats))
+        .route("/api/word-bank/{word}", get(get_word_bank_detail))
         .route("/api/progress", post(save_progress))
         .fallback(serve_spa)
         .with_state(state)
@@ -1424,6 +1428,74 @@ async fn deep_lookup_recent(State(state): State<SharedState>, headers: HeaderMap
     Ok(Json(json!({ "items": items })))
 }
 
+struct InflightGuard {
+    state: SharedState,
+    key: String,
+    notify: std::sync::Arc<tokio::sync::Notify>,
+}
+
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.state.lookup_inflight.lock() {
+            map.remove(&self.key);
+        }
+        self.notify.notify_waiters();
+    }
+}
+
+async fn lookup_deep_term(state: &SharedState, api_key: &str, term: &str) -> Result<(bool, Value), ApiErr> {
+    let cache_key = format!("deep:v1:{}", term);
+    let read_cache = || -> Option<Value> {
+        let db = state.db.lock().ok()?;
+        let cached: String = db
+            .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![cache_key], |r| r.get(0))
+            .optional()
+            .ok()??;
+        serde_json::from_str::<Value>(&cached).ok()
+    };
+
+    if let Some(parsed) = read_cache() {
+        return Ok((true, parsed));
+    }
+
+    let waiter: Option<std::sync::Arc<tokio::sync::Notify>> = {
+        let mut map = state.lookup_inflight.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Lock"))?;
+        if let Some(n) = map.get(&cache_key) {
+            Some(n.clone())
+        } else {
+            let n = std::sync::Arc::new(tokio::sync::Notify::new());
+            map.insert(cache_key.clone(), n);
+            None
+        }
+    };
+
+    if let Some(n) = waiter {
+        n.notified().await;
+        if let Some(parsed) = read_cache() {
+            return Ok((true, parsed));
+        }
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "ok": false, "code": "retry", "error": "Đang xử lý từ này, vui lòng thử lại." })),
+        ));
+    }
+
+    let notify = {
+        state
+            .lookup_inflight
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&cache_key).cloned())
+            .unwrap_or_else(|| std::sync::Arc::new(tokio::sync::Notify::new()))
+    };
+    let _guard = InflightGuard {
+        state: state.clone(),
+        key: cache_key.clone(),
+        notify,
+    };
+    fetch_and_cache_deep(state, api_key, term, &cache_key).await
+}
+
 async fn deep_lookup(
     State(state): State<SharedState>,
     headers: HeaderMap,
@@ -1442,26 +1514,32 @@ async fn deep_lookup(
         ));
     };
 
-    let cache_key = format!("deep:v1:{}", term);
-    if let Ok(db) = state.db.lock() {
-        if let Ok(Some(cached)) = db
-            .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![cache_key], |r| r.get::<_, String>(0))
-            .optional()
-        {
-            if let Ok(parsed) = serde_json::from_str::<Value>(&cached) {
-                return Ok(Json(json!({ "ok": true, "cached": true, "result": parsed })));
-            }
-        }
+    let (cached, parsed) = lookup_deep_term(&state, &user.api_key, &term).await?;
+    if parsed.get("valid").and_then(|v| v.as_bool()) == Some(false) {
+        let suggestions = parsed.get("suggestions").cloned().unwrap_or_else(|| json!([]));
+        return Ok(Json(json!({
+            "ok": false,
+            "code": "not_word",
+            "suggestions": suggestions,
+            "error": "Chưa tìm thấy từ này. Hãy kiểm tra lại chính tả."
+        })));
     }
+    Ok(Json(json!({ "ok": true, "cached": cached, "result": parsed })))
+}
 
-    let api_key = user.api_key;
+async fn fetch_and_cache_deep(
+    state: &SharedState,
+    api_key: &str,
+    term: &str,
+    cache_key: &str,
+) -> Result<(bool, Value), ApiErr> {
     if api_key.is_empty() {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({
                 "ok": false,
                 "code": "no_key",
-                "error": "Cần nhập Gemini API Key trong Cài đặt (biểu tượng bánh răng) để dùng Tra cứu IELTS."
+                "error": "Cần nhập Groq hoặc Gemini API Key trong Cài đặt (biểu tượng bánh răng) để tra cứu."
             })),
         ));
     }
@@ -1540,7 +1618,7 @@ Keep every Vietnamese note concise (1 short sentence). Return strictly valid JSO
             match state
                 .http
                 .post(url)
-                .header("x-goog-api-key", &api_key)
+                .header("x-goog-api-key", api_key)
                 .json(&req_body)
                 .timeout(Duration::from_secs(45))
                 .send()
@@ -1601,24 +1679,30 @@ Keep every Vietnamese note concise (1 short sentence). Return strictly valid JSO
     }
 
     let Some(parsed) = parsed_opt else {
+        let lower = last_err.to_ascii_lowercase();
+        if lower.contains("429") || lower.contains("rate limit") || lower.contains("quota") {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({
+                    "ok": false,
+                    "code": "rate_limit",
+                    "retry_after": 15,
+                    "error": "Groq/Gemini API đang giới hạn tốc độ (429). Vui lòng thử lại sau ít giây."
+                })),
+            ));
+        }
         return Err((
             StatusCode::BAD_GATEWAY,
             Json(json!({
                 "ok": false,
                 "code": "failed",
-                "error": format!("Không gọi được Gemini API ({}).", if last_err.is_empty() { "lỗi không xác định" } else { &last_err })
+                "error": format!("Không gọi được AI API ({}).", if last_err.is_empty() { "lỗi không xác định" } else { &last_err })
             })),
         ));
     };
 
     if parsed.get("valid").and_then(|v| v.as_bool()) == Some(false) {
-        let suggestions = parsed.get("suggestions").cloned().unwrap_or_else(|| json!([]));
-        return Ok(Json(json!({
-            "ok": false,
-            "code": "not_word",
-            "suggestions": suggestions,
-            "error": "Chưa tìm thấy từ này. Hãy kiểm tra lại chính tả."
-        })));
+        return Ok((false, parsed));
     }
 
     if let Ok(db) = state.db.lock() {
@@ -1628,7 +1712,7 @@ Keep every Vietnamese note concise (1 short sentence). Return strictly valid JSO
         );
     }
 
-    Ok(Json(json!({ "ok": true, "cached": false, "result": parsed })))
+    Ok((false, parsed))
 }
 
 async fn lookup_word(
@@ -1816,10 +1900,11 @@ fn row_to_vocab(r: &rusqlite::Row) -> rusqlite::Result<Value> {
         "created_at": r.get::<_, String>(19)?,
         "video_title": r.get::<_, Option<String>>(20)?,
         "youtube_id": r.get::<_, Option<String>>(21)?,
+        "source": r.get::<_, String>(22)?,
     }))
 }
 
-const VOCAB_SELECT: &str = "SELECT v.id, v.user_id, v.word, v.phonetic, v.part_of_speech, v.meaning, v.vi_meaning, v.audio_url, v.example_sentence, v.video_id, v.timestamp_start, v.timestamp_end, v.status, v.box, v.interval_days, v.ease_factor, v.last_reviewed, v.next_review, v.repetition_count, v.created_at, vid.title AS video_title, vid.youtube_id AS youtube_id FROM vocab_items v LEFT JOIN videos vid ON vid.id = v.video_id";
+const VOCAB_SELECT: &str = "SELECT v.id, v.user_id, v.word, v.phonetic, v.part_of_speech, v.meaning, v.vi_meaning, v.audio_url, v.example_sentence, v.video_id, v.timestamp_start, v.timestamp_end, v.status, v.box, v.interval_days, v.ease_factor, v.last_reviewed, v.next_review, v.repetition_count, v.created_at, vid.title AS video_title, vid.youtube_id AS youtube_id, v.source FROM vocab_items v LEFT JOIN videos vid ON vid.id = v.video_id";
 
 async fn review_vocab(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
     let user = require_user(&state, &headers)?;
@@ -2136,6 +2221,275 @@ async fn delete_vocab(State(state): State<SharedState>, headers: HeaderMap, Path
         return Err(err(StatusCode::NOT_FOUND, "Không tìm thấy từ vựng."));
     }
     Ok(Json(json!({ "deleted": true })))
+}
+
+async fn list_word_bank(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let tier = q.get("tier").map(|s| s.trim()).unwrap_or("");
+    let level = q.get("level").map(|s| s.trim().to_ascii_uppercase()).unwrap_or_default();
+    let status = q.get("status").map(|s| s.trim()).unwrap_or("all");
+    let search = q.get("search").map(|s| s.trim().to_lowercase()).unwrap_or_default();
+    let page = q.get("page").and_then(|s| s.parse::<i64>().ok()).unwrap_or(1).max(1);
+    let limit = q.get("limit").and_then(|s| s.parse::<i64>().ok()).unwrap_or(25).clamp(1, 100);
+    let offset = (page - 1) * limit;
+
+    let mut where_sql = String::from(" WHERE 1=1");
+    let mut vals: Vec<rusqlite::types::Value> = vec![rusqlite::types::Value::Text(user.id.clone())];
+
+    if !tier.is_empty() && tier != "all" {
+        vals.push(rusqlite::types::Value::Text(tier.to_string()));
+        where_sql.push_str(&format!(" AND wb.tier = ?{}", vals.len()));
+    }
+    if !level.is_empty() && level != "ALL" {
+        vals.push(rusqlite::types::Value::Text(level));
+        where_sql.push_str(&format!(" AND wb.level = ?{}", vals.len()));
+    }
+    if !search.is_empty() {
+        vals.push(rusqlite::types::Value::Text(format!("%{}%", search)));
+        where_sql.push_str(&format!(" AND lower(wb.word) LIKE ?{}", vals.len()));
+    }
+    match status {
+        "unlearned" => where_sql.push_str(" AND vi.id IS NULL"),
+        "learning" => where_sql.push_str(" AND vi.status IN ('new', 'learning')"),
+        "mastered" => where_sql.push_str(" AND vi.status = 'mastered'"),
+        _ => {}
+    }
+
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    let count_sql = format!(
+        "SELECT COUNT(*) FROM word_bank wb LEFT JOIN vocab_items vi ON vi.user_id = ?1 AND lower(vi.word) = lower(wb.word){}",
+        where_sql
+    );
+    let refs_count: Vec<&dyn rusqlite::ToSql> = vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+    let total: i64 = db
+        .query_row(&count_sql, refs_count.as_slice(), |r| r.get(0))
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let mut page_vals = vals;
+    page_vals.push(rusqlite::types::Value::Integer(limit));
+    let lim_idx = page_vals.len();
+    page_vals.push(rusqlite::types::Value::Integer(offset));
+    let off_idx = page_vals.len();
+
+    let query_sql = format!(
+        "SELECT wb.id, wb.word, wb.pos, wb.level, wb.tier,
+                CASE WHEN vi.id IS NULL THEN 'unlearned' WHEN vi.status = 'mastered' THEN 'mastered' ELSE 'learning' END AS learn_status,
+                EXISTS(SELECT 1 FROM lookup_cache lc WHERE lc.word = 'deep:v1:' || lower(wb.word)) AS is_cached
+         FROM word_bank wb
+         LEFT JOIN vocab_items vi ON vi.user_id = ?1 AND lower(vi.word) = lower(wb.word){}
+         ORDER BY wb.id ASC LIMIT ?{} OFFSET ?{}",
+        where_sql, lim_idx, off_idx
+    );
+    let refs_page: Vec<&dyn rusqlite::ToSql> = page_vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+    let mut stmt = db
+        .prepare(&query_sql)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let items: Vec<Value> = stmt
+        .query_map(refs_page.as_slice(), |r| {
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "word": r.get::<_, String>(1)?,
+                "pos": r.get::<_, String>(2)?,
+                "level": r.get::<_, String>(3)?,
+                "tier": r.get::<_, String>(4)?,
+                "status": r.get::<_, String>(5)?,
+                "cached": r.get::<_, i64>(6)? != 0,
+            }))
+        })
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .filter_map(Result::ok)
+        .collect();
+
+    Ok(Json(json!({
+        "items": items,
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "hasMore": offset + (items.len() as i64) < total,
+    })))
+}
+
+async fn word_bank_stats(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    let mut stmt = db
+        .prepare(
+            "SELECT wb.tier, wb.level, COUNT(*) AS total,
+                    SUM(CASE WHEN vi.status IN ('new', 'learning') THEN 1 ELSE 0 END) AS learning,
+                    SUM(CASE WHEN vi.status = 'mastered' THEN 1 ELSE 0 END) AS mastered
+             FROM word_bank wb
+             LEFT JOIN vocab_items vi ON vi.user_id = ?1 AND lower(vi.word) = lower(wb.word)
+             GROUP BY wb.tier, wb.level",
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let mut tiers = serde_json::Map::new();
+    let rows = stmt
+        .query_map(params![user.id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    for row in rows.flatten() {
+        let (tier, level, total, learning, mastered) = row;
+        let entry = tiers.entry(tier).or_insert_with(|| {
+            json!({ "total": 0, "learning": 0, "mastered": 0, "levels": {} })
+        });
+        if let Some(obj) = entry.as_object_mut() {
+            let t_total = obj.get("total").and_then(|v| v.as_i64()).unwrap_or(0) + total;
+            let t_learn = obj.get("learning").and_then(|v| v.as_i64()).unwrap_or(0) + learning;
+            let t_mast = obj.get("mastered").and_then(|v| v.as_i64()).unwrap_or(0) + mastered;
+            obj.insert("total".into(), json!(t_total));
+            obj.insert("learning".into(), json!(t_learn));
+            obj.insert("mastered".into(), json!(t_mast));
+            if let Some(lvls) = obj.get_mut("levels").and_then(|v| v.as_object_mut()) {
+                lvls.insert(level, json!({ "total": total, "learning": learning, "mastered": mastered }));
+            }
+        }
+    }
+
+    Ok(Json(json!({ "tiers": tiers })))
+}
+
+async fn get_word_bank_detail(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Path(raw_word): Path<String>,
+) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let Some(term) = normalize_deep_term(&raw_word) else {
+        return Err(err(StatusCode::BAD_REQUEST, "Từ vựng không hợp lệ."));
+    };
+
+    let meta = {
+        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+        db.query_row(
+            "SELECT wb.word, wb.pos, wb.level, wb.tier,
+                    CASE WHEN vi.id IS NULL THEN 'unlearned' WHEN vi.status = 'mastered' THEN 'mastered' ELSE 'learning' END
+             FROM word_bank wb
+             LEFT JOIN vocab_items vi ON vi.user_id = ?1 AND lower(vi.word) = lower(wb.word)
+             WHERE lower(wb.word) = ?2",
+            params![user.id, term],
+            |r| {
+                Ok(json!({
+                    "word": r.get::<_, String>(0)?,
+                    "pos": r.get::<_, String>(1)?,
+                    "level": r.get::<_, String>(2)?,
+                    "tier": r.get::<_, String>(3)?,
+                    "status": r.get::<_, String>(4)?,
+                }))
+            },
+        )
+        .optional()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .unwrap_or_else(|| json!({ "word": term, "pos": "", "level": "", "tier": "", "status": "unlearned" }))
+    };
+
+    let (cached, parsed) = lookup_deep_term(&state, &user.api_key, &term).await?;
+    Ok(Json(json!({
+        "ok": true,
+        "cached": cached,
+        "meta": meta,
+        "result": parsed,
+    })))
+}
+
+#[derive(Deserialize)]
+struct FromBankBody {
+    word: Option<String>,
+}
+
+async fn add_vocab_from_bank(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<FromBankBody>,
+) -> Result<(StatusCode, Json<Value>), ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let word = body.word.unwrap_or_default().trim().to_lowercase();
+    if word.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "Thiếu từ vựng."));
+    }
+
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    let cache_payload: Option<String> = db
+        .query_row(
+            "SELECT payload FROM lookup_cache WHERE word = ?1",
+            params![format!("deep:v1:{}", word)],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let wb_pos: String = db
+        .query_row("SELECT pos FROM word_bank WHERE lower(word) = ?1", params![word], |r| r.get(0))
+        .optional()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .unwrap_or_default();
+
+    let parsed = cache_payload
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or(Value::Null);
+
+    let phonetic = parsed.get("ipa").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let pos = parsed
+        .get("pos")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&wb_pos)
+        .to_string();
+    let meaning = parsed.get("definition").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let vi_meaning = parsed.get("meaning").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let example = parsed
+        .get("samples")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|s| s.get("sentence"))
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            parsed
+                .get("usage")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.iter().find_map(|u| u.get("sentence").and_then(|s| s.as_str()).filter(|s| !s.is_empty())))
+        })
+        .unwrap_or("")
+        .to_string();
+
+    let now_iso = chrono::Utc::now().to_rfc3339();
+    db.execute(
+        "INSERT INTO vocab_items (user_id, word, phonetic, part_of_speech, meaning, vi_meaning, example_sentence, status, next_review, source)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'learning', ?8, 'word_bank')
+         ON CONFLICT(user_id, word) DO UPDATE SET
+           phonetic = CASE WHEN excluded.phonetic != '' THEN excluded.phonetic ELSE vocab_items.phonetic END,
+           part_of_speech = CASE WHEN excluded.part_of_speech != '' THEN excluded.part_of_speech ELSE vocab_items.part_of_speech END,
+           meaning = CASE WHEN excluded.meaning != '' THEN excluded.meaning ELSE vocab_items.meaning END,
+           vi_meaning = CASE WHEN excluded.vi_meaning != '' THEN excluded.vi_meaning ELSE vocab_items.vi_meaning END,
+           example_sentence = CASE WHEN excluded.example_sentence != '' THEN excluded.example_sentence ELSE vocab_items.example_sentence END,
+           status = CASE WHEN vocab_items.status = 'new' THEN 'learning' ELSE vocab_items.status END,
+           next_review = COALESCE(vocab_items.next_review, excluded.next_review)",
+        params![user.id, word, phonetic, pos, meaning, vi_meaning, example, now_iso],
+    )
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let item = db
+        .query_row(
+            &format!("{} WHERE v.user_id = ?1 AND v.word = ?2", VOCAB_SELECT),
+            params![user.id, word],
+            row_to_vocab,
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok((StatusCode::CREATED, Json(json!({ "item": item }))))
 }
 
 #[derive(Deserialize)]

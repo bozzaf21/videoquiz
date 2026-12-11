@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { BookOpen, Clock, Search, Trash2, Volume2 } from 'lucide-react';
 import { api, type VocabItem } from '../lib/api';
 import { speakWord } from '../lib/audio';
+import { WordBankPanel } from '../components/WordBankPanel';
 
 function formatNextReview(item: VocabItem): string {
   if (item.status === 'mastered') return 'Đã thuộc';
@@ -41,19 +42,21 @@ interface VocabProps {
 }
 
 export function Vocab({ onVocabChanged }: VocabProps) {
+  const [tab, setTab] = useState<'personal' | 'bank'>('personal');
   const [items, setItems] = useState<VocabItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'all' | VocabItem['status']>('all');
   const [query, setQuery] = useState('');
 
   useEffect(() => {
+    if (tab !== 'personal') return;
     setLoading(true);
     api
       .getVocab(statusFilter, query)
       .then((res) => setItems(res.items))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [statusFilter, query]);
+  }, [tab, statusFilter, query]);
 
   const speak = (item: VocabItem) => {
     speakWord(item.word, item.audio_url);
@@ -78,38 +81,71 @@ export function Vocab({ onVocabChanged }: VocabProps) {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Sổ từ vựng</h1>
           <p className="text-sm text-neutral-500 mt-0.5">
-            Các từ bạn đã lưu trực tiếp từ phụ đề video.
+            {tab === 'personal'
+              ? 'Các từ bạn đã lưu để ôn tập Spaced Repetition.'
+              : 'Kho 5.000 từ Oxford 3000 & 5000 phân theo cấp độ CEFR.'}
           </p>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm từ hoặc nghĩa..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white"
-          />
+        <div className="inline-flex p-1 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-neutral-900 self-start">
+          <button
+            type="button"
+            onClick={() => setTab('personal')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              tab === 'personal'
+                ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
+                : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+            }`}
+          >
+            Từ video &amp; đã lưu
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('bank')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              tab === 'bank'
+                ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
+                : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+            }`}
+          >
+            Kho từ vựng
+          </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {(['all', 'new', 'learning', 'mastered'] as const).map((st) => (
-          <button
-            key={st}
-            type="button"
-            onClick={() => setStatusFilter(st)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-              statusFilter === st
-                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-            }`}
-          >
-            {st === 'all' ? 'Tất cả' : STATUS_LABELS[st].label}
-          </button>
-        ))}
-      </div>
+      {tab === 'bank' ? (
+        <WordBankPanel onVocabChanged={onVocabChanged} />
+      ) : (
+        <>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1.5">
+              {(['all', 'new', 'learning', 'mastered'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                    statusFilter === st
+                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                      : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  {st === 'all' ? 'Tất cả' : STATUS_LABELS[st].label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm từ hoặc nghĩa..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white"
+              />
+            </div>
+          </div>
 
       {loading ? (
         <p className="text-sm text-neutral-500 py-8">Đang tải sổ từ...</p>
@@ -193,7 +229,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                     >
                       Xem chi tiết →
                     </Link>
-                    {item.video_id && item.example_sentence && (
+                    {item.source !== 'word_bank' && item.video_id && item.example_sentence && (
                       <Link
                         to={`/watch/${item.video_id}?sentence=${encodeURIComponent(item.example_sentence)}&word=${encodeURIComponent(item.word)}`}
                         className="inline-block text-neutral-700 dark:text-neutral-300 hover:underline font-medium"
@@ -207,6 +243,8 @@ export function Vocab({ onVocabChanged }: VocabProps) {
             );
           })}
         </div>
+      )}
+        </>
       )}
     </main>
   );

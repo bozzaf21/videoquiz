@@ -8,6 +8,7 @@ mod youtube;
 
 use chrono::Utc;
 use rusqlite::Connection;
+use std::collections::HashMap;
 use std::process::Command;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -56,6 +57,7 @@ async fn main() {
         http: reqwest::Client::new(),
         last_ping_ms: AtomicI64::new(now_ms),
         bye_at_ms: AtomicI64::new(0),
+        lookup_inflight: Mutex::new(HashMap::new()),
     });
 
     let listener = match TcpListener::bind("127.0.0.1:3001").await {

@@ -1,0 +1,412 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Layers, Loader2, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { api, type DeepLookupEntry, type WordBankItem, type WordBankTierStats } from '../lib/api';
+import { DeepWordCard, normalizeDeepEntry } from './DeepWordCard';
+
+const TIERS = [
+  { key: 'core_3000' as const, label: '3.000 từ thông dụng', levels: ['ALL', 'A1', 'A2', 'B1', 'B2'] },
+  { key: 'advanced_2000' as const, label: '2.000 từ nâng cao', levels: ['ALL', 'B2', 'C1'] },
+];
+
+const BANK_STATUS: Array<{ key: 'all' | 'unlearned' | 'learning' | 'mastered'; label: string }> = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'unlearned', label: 'Chưa học' },
+  { key: 'learning', label: 'Đang học' },
+  { key: 'mastered', label: 'Đã thuộc' },
+];
+
+const BADGE_CLS: Record<WordBankItem['status'], { label: string; cls: string }> = {
+  unlearned: { label: 'Chưa học', cls: 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300' },
+  learning: { label: 'Đang học', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300' },
+  mastered: { label: 'Đã thuộc', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300' },
+};
+
+interface WordBankPanelProps {
+  onVocabChanged: () => void;
+}
+
+export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
+  const [tier, setTier] = useState<'core_3000' | 'advanced_2000'>('core_3000');
+  const [level, setLevel] = useState('ALL');
+  const [status, setStatus] = useState<'all' | 'unlearned' | 'learning' | 'mastered'>('all');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [items, setItems] = useState<WordBankItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [stats, setStats] = useState<Record<string, WordBankTierStats>>({});
+
+  // Study session / detail state
+  const [sessionWords, setSessionWords] = useState<WordBankItem[]>([]);
+  const [sessionIdx, setSessionIdx] = useState(0);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [savingCard, setSavingCard] = useState(false);
+  const [startingSession, setStartingSession] = useState(false);
+  const detailCacheRef = useRef<Record<string, DeepLookupEntry>>({});
+  const [currentEntry, setCurrentEntry] = useState<DeepLookupEntry | null>(null);
+
+  const loadStats = useCallback(() => {
+    api.getWordBankStats().then((res) => setStats(res.tiers)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
+  useEffect(() => {
+    setPage(1);
+    setLoading(true);
+    api
+      .getWordBank({ tier, level, status, search, page: 1, limit: 25 })
+      .then((res) => {
+        setItems(res.items);
+        setTotal(res.total);
+        setHasMore(res.hasMore);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [tier, level, status, search]);
+
+  const loadMore = () => {
+    if (loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    setLoadingMore(true);
+    api
+      .getWordBank({ tier, level, status, search, page: nextPage, limit: 25 })
+      .then((res) => {
+        setItems((prev) => [...prev, ...res.items]);
+        setPage(nextPage);
+        setTotal(res.total);
+        setHasMore(res.hasMore);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false));
+  };
+
+  const activeWordItem = sessionWords[sessionIdx] ?? null;
+
+  const fetchWordDetail = useCallback(async (word: string, silent = false) => {
+    const key = word.toLowerCase();
+    const cached = detailCacheRef.current[key];
+    if (cached) {
+      if (!silent) {
+        setCurrentEntry(cached);
+        setDetailError('');
+        setDetailLoading(false);
+      }
+      return cached;
+    }
+    if (!silent) {
+      setDetailLoading(true);
+      setDetailError('');
+      setCurrentEntry(null);
+    }
+    try {
+      const res = await api.getWordBankDetail(word);
+      const norm = normalizeDeepEntry(res.result);
+      detailCacheRef.current[key] = norm;
+      if (!silent) {
+        setCurrentEntry(norm);
+        setDetailLoading(false);
+      }
+      return norm;
+    } catch (err) {
+      if (!silent) {
+        setDetailError(err instanceof Error ? err.message : 'Không tải được chi tiết từ.');
+        setDetailLoading(false);
+      }
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeWordItem) return;
+    let cancelled = false;
+    void fetchWordDetail(activeWordItem.word, false).then((loaded) => {
+      if (cancelled || !loaded) return;
+      const next = sessionWords[sessionIdx + 1];
+      if (next && !detailCacheRef.current[next.word.toLowerCase()]) {
+        void fetchWordDetail(next.word, true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWordItem, sessionIdx, sessionWords, fetchWordDetail]);
+
+  const handleStart15 = async () => {
+    if (startingSession) return;
+    setStartingSession(true);
+    try {
+      const res = await api.getWordBank({ tier, level, status: 'unlearned', search, page: 1, limit: 15 });
+      if (res.items.length > 0) {
+        setSessionWords(res.items);
+        setSessionIdx(0);
+      }
+    } finally {
+      setStartingSession(false);
+    }
+  };
+
+  const handleAddCurrent = async () => {
+    if (!activeWordItem || savingCard || activeWordItem.status !== 'unlearned') return;
+    setSavingCard(true);
+    try {
+      await api.addVocabFromBank(activeWordItem.word);
+      const wLower = activeWordItem.word.toLowerCase();
+      setSessionWords((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: 'learning' } : x)));
+      setItems((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: 'learning' } : x)));
+      loadStats();
+      onVocabChanged();
+    } finally {
+      setSavingCard(false);
+    }
+  };
+
+  const activeTierCfg = TIERS.find((t) => t.key === tier) ?? TIERS[0];
+
+  if (activeWordItem) {
+    const isSaved = activeWordItem.status !== 'unlearned';
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setSessionWords([]);
+              setCurrentEntry(null);
+              setDetailError('');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Quay lại kho từ</span>
+          </button>
+
+          {sessionWords.length > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={sessionIdx === 0}
+                onClick={() => setSessionIdx((i) => Math.max(0, i - 1))}
+                className="p-2 rounded-xl border border-neutral-200 dark:border-neutral-800 disabled:opacity-30 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-semibold tabular-nums px-2">
+                Từ {sessionIdx + 1} / {sessionWords.length}
+              </span>
+              <button
+                type="button"
+                disabled={sessionIdx >= sessionWords.length - 1}
+                onClick={() => setSessionIdx((i) => Math.min(sessionWords.length - 1, i + 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium disabled:opacity-30"
+              >
+                <span>Tiếp theo</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {detailLoading && (
+          <div className="rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 space-y-4 animate-pulse">
+            <div className="flex items-center gap-3">
+              <div className="h-8 w-44 rounded-lg bg-neutral-200 dark:bg-neutral-800" />
+              <span className="text-xs text-neutral-400">Đang soạn thẻ từ &ldquo;{activeWordItem.word}&rdquo;...</span>
+            </div>
+            <div className="h-4 w-72 rounded bg-neutral-200 dark:bg-neutral-800" />
+            <div className="grid sm:grid-cols-3 gap-3 pt-2">
+              <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+              <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+              <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+            </div>
+          </div>
+        )}
+
+        {!detailLoading && detailError && (
+          <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-rose-700 dark:text-rose-300">{detailError}</p>
+            <button
+              type="button"
+              onClick={() => void fetchWordDetail(activeWordItem.word, false)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Thử lại</span>
+            </button>
+          </div>
+        )}
+
+        {!detailLoading && !detailError && currentEntry && (
+          <DeepWordCard
+            entry={currentEntry}
+            isSaved={isSaved}
+            savingCard={savingCard}
+            onAddToVocab={handleAddCurrent}
+          />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Tier cards with progress */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {TIERS.map((t) => {
+          const st = stats[t.key];
+          const tTotal = st?.total ?? 0;
+          const tDone = (st?.learning ?? 0) + (st?.mastered ?? 0);
+          const pct = tTotal > 0 ? Math.round((tDone / tTotal) * 100) : 0;
+          const active = tier === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => {
+                setTier(t.key);
+                setLevel('ALL');
+              }}
+              className={`text-left rounded-2xl border p-4 space-y-2 transition-colors ${
+                active
+                  ? 'border-neutral-900 dark:border-white bg-white dark:bg-neutral-900 shadow-sm'
+                  : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-950/40 hover:border-neutral-400 dark:hover:border-neutral-600'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-sm flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-indigo-500" />
+                  {t.label}
+                </span>
+                <span className="text-xs font-mono text-neutral-500 tabular-nums">
+                  {tDone} / {tTotal} từ
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
+                <div className="h-full bg-indigo-500 rounded-full transition-all" style={{ width: `${pct}%` }} />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Filters + Learn 15 CTA */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {activeTierCfg.levels.map((lv) => (
+            <button
+              key={lv}
+              type="button"
+              onClick={() => setLevel(lv)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                level === lv
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300'
+              }`}
+            >
+              {lv === 'ALL' ? 'Mọi cấp' : lv}
+            </button>
+          ))}
+          <span className="w-px h-4 bg-neutral-200 dark:bg-neutral-800 mx-1" />
+          {BANK_STATUS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => setStatus(s.key)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                status === s.key
+                  ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                  : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400'
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-52">
+            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm từ..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleStart15}
+            disabled={startingSession}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50 shrink-0"
+          >
+            {startingSession ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            <span>Học 15 từ mới</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Word grid */}
+      {loading ? (
+        <p className="text-sm text-neutral-500 py-8">Đang tải kho từ vựng...</p>
+      ) : items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500">
+          Không tìm thấy từ nào phù hợp bộ lọc.
+        </div>
+      ) : (
+        <>
+          <p className="text-xs text-neutral-500">Hiển thị {items.length} / {total} từ</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {items.map((w) => {
+              const b = BADGE_CLS[w.status] ?? BADGE_CLS.unlearned;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => {
+                    setSessionWords([w]);
+                    setSessionIdx(0);
+                  }}
+                  className="text-left rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-3.5 hover:border-indigo-400 dark:hover:border-indigo-600 transition-colors flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span lang="en" className="font-semibold text-sm truncate">
+                        {w.word}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                        {w.level}
+                      </span>
+                    </div>
+                    {w.pos && <p className="text-[11px] text-neutral-400 truncate mt-0.5">{w.pos}</p>}
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${b.cls}`}>
+                    {b.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {hasMore && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="px-5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-50"
+              >
+                {loadingMore ? 'Đang tải...' : 'Tải thêm 25 từ'}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
