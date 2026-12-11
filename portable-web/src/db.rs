@@ -87,9 +87,25 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
             expires_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS whisper_jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL,
+            youtube_id TEXT NOT NULL,
+            lang TEXT NOT NULL DEFAULT 'en',
+            chunk_idx INTEGER NOT NULL,
+            offset_sec REAL NOT NULL,
+            chunk_path TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            error TEXT NOT NULL DEFAULT '',
+            next_retry_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE(video_id, chunk_idx)
+        );
         "#,
     )?;
 
+    let _ = conn.execute("UPDATE whisper_jobs SET status = 'pending' WHERE status = 'processing'", []);
     seed_sample_videos(conn)?;
     Ok(())
 }

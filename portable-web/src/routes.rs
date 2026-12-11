@@ -613,7 +613,9 @@ async fn list_videos(State(state): State<SharedState>, headers: HeaderMap) -> Re
         .prepare(
             "SELECT v.id, v.youtube_id, v.title, v.channel, v.thumbnail_url, v.lang, v.created_at,
                 (SELECT COUNT(*) FROM segments s WHERE s.video_id = v.id) AS segment_count,
-                (SELECT COUNT(DISTINCT p.segment_idx) FROM practice_progress p WHERE p.video_id = v.id AND p.user_id = ?1 AND p.score >= 80) AS completed_count
+                (SELECT COUNT(DISTINCT p.segment_idx) FROM practice_progress p WHERE p.video_id = v.id AND p.user_id = ?1 AND p.score >= 80) AS completed_count,
+                (SELECT COUNT(*) FROM whisper_jobs w WHERE w.video_id = v.id) AS whisper_total,
+                (SELECT COUNT(*) FROM whisper_jobs w WHERE w.video_id = v.id AND w.status = 'done') AS whisper_done
              FROM videos v
              INNER JOIN user_videos uv ON uv.video_id = v.id AND uv.user_id = ?1
              ORDER BY uv.created_at DESC, v.id DESC",
@@ -622,6 +624,8 @@ async fn list_videos(State(state): State<SharedState>, headers: HeaderMap) -> Re
 
     let rows = stmt
         .query_map(params![user.id], |r| {
+            let w_total: i64 = r.get(9)?;
+            let w_done: i64 = r.get(10)?;
             Ok(json!({
                 "id": r.get::<_, i64>(0)?,
                 "youtube_id": r.get::<_, String>(1)?,
@@ -632,6 +636,7 @@ async fn list_videos(State(state): State<SharedState>, headers: HeaderMap) -> Re
                 "created_at": r.get::<_, String>(6)?,
                 "segment_count": r.get::<_, i64>(7)?,
                 "completed_count": r.get::<_, i64>(8)?,
+                "whisperStatus": if w_total > 0 { json!({ "total": w_total, "done": w_done }) } else { Value::Null },
             }))
         })
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -703,7 +708,25 @@ async fn get_video(State(state): State<SharedState>, headers: HeaderMap, Path(id
         .filter_map(Result::ok)
         .collect();
 
-    Ok(Json(json!({ "video": video, "segments": segments, "progress": progress })))
+    let whisper_status: Value = db
+        .query_row(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status='done' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END), 0)
+             FROM whisper_jobs WHERE video_id = ?1",
+            params![id],
+            |r| {
+                let total: i64 = r.get(0)?;
+                let done: i64 = r.get(1)?;
+                let failed: i64 = r.get(2)?;
+                Ok(if total > 0 {
+                    json!({ "total": total, "done": done, "failed": failed })
+                } else {
+                    Value::Null
+                })
+            },
+        )
+        .unwrap_or(Value::Null);
+
+    Ok(Json(json!({ "video": video, "segments": segments, "progress": progress, "whisperStatus": whisper_status })))
 }
 
 #[derive(Deserialize)]
@@ -713,6 +736,7 @@ struct ImportBody {
     title: Option<String>,
     subtitle_text: Option<String>,
     lang: Option<String>,
+    use_whisper: Option<bool>,
 }
 
 async fn import_video(
@@ -755,8 +779,16 @@ async fn import_video(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     };
 
+    let use_whisper = body.use_whisper.unwrap_or(false) && sub_text.trim().is_empty();
+    if use_whisper && !is_groq_key(&user.api_key) {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Cần nhập Groq API Key (gsk_...) trong Cài đặt để bóc phụ đề bằng Whisper AI.",
+        ));
+    }
+
     if let Some((id, vid_json)) = &existing_video {
-        if sub_text.trim().is_empty() {
+        if sub_text.trim().is_empty() && !use_whisper {
             let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
             let _ = db.execute(
                 "INSERT OR IGNORE INTO user_videos (user_id, video_id) VALUES (?1, ?2)",
@@ -764,6 +796,92 @@ async fn import_video(
             );
             return Ok((StatusCode::OK, Json(json!({ "video": vid_json, "alreadyExists": true }))));
         }
+    }
+
+    if use_whisper {
+        let chunks = crate::whisper::prepare_whisper_chunks(&youtube_id)
+            .await
+            .map_err(|e| err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        let meta = fetch_youtube_metadata(&state.http, &youtube_id).await;
+        let final_title = body
+            .title
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .unwrap_or(meta.title);
+
+        let (vid_id, first_job_id, total_chunks) = {
+            let mut db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+            let tx = db.transaction().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let vid_id = if let Some((id, _)) = existing_video {
+                tx.execute(
+                    "UPDATE videos SET title = ?1, channel = ?2, lang = ?3 WHERE id = ?4",
+                    params![final_title, meta.channel, lang, id],
+                )
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                tx.execute("DELETE FROM segments WHERE video_id = ?1", params![id])
+                    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                tx.execute("DELETE FROM whisper_jobs WHERE video_id = ?1", params![id])
+                    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                id
+            } else {
+                tx.execute(
+                    "INSERT INTO videos (youtube_id, title, channel, thumbnail_url, lang) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![youtube_id, final_title, meta.channel, meta.thumbnail_url, lang],
+                )
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                tx.last_insert_rowid()
+            };
+            tx.execute(
+                "INSERT OR IGNORE INTO user_videos (user_id, video_id) VALUES (?1, ?2)",
+                params![user.id, vid_id],
+            )
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+            let mut first_id = 0_i64;
+            let total = chunks.len();
+            for (c_idx, offset_sec, path) in &chunks {
+                let st = if *c_idx == 0 { "processing" } else { "pending" };
+                tx.execute(
+                    "INSERT INTO whisper_jobs (video_id, user_id, youtube_id, lang, chunk_idx, offset_sec, chunk_path, status)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![vid_id, user.id, youtube_id, lang, c_idx, offset_sec, path, st],
+                )
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                if *c_idx == 0 {
+                    first_id = tx.last_insert_rowid();
+                }
+            }
+            tx.commit().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            (vid_id, first_id, total)
+        };
+
+        if first_job_id > 0 {
+            let _ = crate::whisper::process_job(&state, first_job_id).await;
+        }
+
+        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+        let video = db
+            .query_row(
+                "SELECT id, youtube_id, title, channel, thumbnail_url, lang, created_at FROM videos WHERE id = ?1",
+                params![vid_id],
+                |r| {
+                    Ok(json!({
+                        "id": r.get::<_, i64>(0)?,
+                        "youtube_id": r.get::<_, String>(1)?,
+                        "title": r.get::<_, String>(2)?,
+                        "channel": r.get::<_, String>(3)?,
+                        "thumbnail_url": r.get::<_, String>(4)?,
+                        "lang": r.get::<_, String>(5)?,
+                        "created_at": r.get::<_, String>(6)?,
+                    }))
+                },
+            )
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        return Ok((
+            StatusCode::CREATED,
+            Json(json!({ "video": video, "whisperChunks": total_chunks })),
+        ));
     }
 
     let segments = if !sub_text.trim().is_empty() {

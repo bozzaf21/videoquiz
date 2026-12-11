@@ -3,6 +3,7 @@
 mod db;
 mod routes;
 mod srs;
+mod whisper;
 mod youtube;
 
 use chrono::Utc;
@@ -95,6 +96,7 @@ async fn main() {
         });
     }
 
+    whisper::spawn_whisper_worker(state.clone());
     let app = routes::router(state);
     axum::serve(listener, app).await.expect("Loi server HTTP");
 }

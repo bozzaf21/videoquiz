@@ -132,7 +132,7 @@ fn is_bracket_noise(s: &str) -> bool {
     s.starts_with('[') && s.ends_with(']')
 }
 
-fn clamp_overlaps(mut segments: Vec<ParsedSegment>) -> Vec<ParsedSegment> {
+pub fn clamp_overlaps(mut segments: Vec<ParsedSegment>) -> Vec<ParsedSegment> {
     for i in 0..segments.len().saturating_sub(1) {
         let next_start = segments[i + 1].start_sec;
         if next_start > segments[i].start_sec && segments[i].end_sec > next_start {

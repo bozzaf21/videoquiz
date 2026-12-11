@@ -14,6 +14,7 @@ export interface Video {
   created_at: string;
   segment_count?: number;
   completed_count?: number;
+  whisperStatus?: { total: number; done: number; failed?: number } | null;
 }
 
 export interface Segment {
@@ -122,9 +123,14 @@ export const api = {
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getVideos: () => request<{ videos: Video[] }>('/api/videos'),
   getVideo: (id: number) =>
-    request<{ video: Video; segments: Segment[]; progress: ProgressEntry[] }>(`/api/videos/${id}`),
-  importVideo: (payload: { url: string; title?: string; subtitleText?: string; lang?: string }) =>
-    request<{ video: Video; alreadyExists?: boolean; segmentCount?: number }>('/api/videos/import', {
+    request<{
+      video: Video;
+      segments: Segment[];
+      progress: ProgressEntry[];
+      whisperStatus?: { total: number; done: number; failed?: number } | null;
+    }>(`/api/videos/${id}`),
+  importVideo: (payload: { url: string; title?: string; subtitleText?: string; lang?: string; useWhisper?: boolean }) =>
+    request<{ video: Video; alreadyExists?: boolean; segmentCount?: number; whisperChunks?: number }>('/api/videos/import', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

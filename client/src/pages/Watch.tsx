@@ -39,6 +39,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
   const [video, setVideo] = useState<Video | null>(null);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [progress, setProgress] = useState<ProgressEntry[]>([]);
+  const [whisperStatus, setWhisperStatus] = useState<{ total: number; done: number; failed?: number } | null>(null);
   const [savedWords, setSavedWords] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -82,6 +83,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
         setVideo(vidRes.video);
         setSegments(vidRes.segments);
         setProgress(vidRes.progress);
+        setWhisperStatus(vidRes.whisperStatus ?? null);
         setSavedWords(new Set(vocRes.items.map((w) => w.word.toLowerCase())));
 
         if (vidRes.segments.length && (targetSentence || targetWord)) {
@@ -284,6 +286,11 @@ export function Watch({ onVocabChanged }: WatchProps) {
           <h1 className="font-semibold text-base md:text-lg truncate">{video.title}</h1>
           <p className="text-xs text-neutral-500">
             {video.channel} • {segments.length} câu phụ đề
+            {whisperStatus && whisperStatus.done < whisperStatus.total && (
+              <span className="text-indigo-500 font-medium">
+                {' '}• Whisper AI đang bóc {whisperStatus.done}/{whisperStatus.total} phần...
+              </span>
+            )}
           </p>
         </div>
       </div>
