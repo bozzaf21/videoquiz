@@ -270,23 +270,30 @@ pub async fn fetch_youtube_metadata(http: &reqwest::Client, youtube_id: &str) ->
     }
 }
 
-fn select_track(tracks: Vec<CaptionTrack>, preferred_lang: &str) -> Option<CaptionTrack> {
+fn select_track(tracks: Vec<CaptionTrack>, preferred_lang: &str, allow_asr: bool) -> Option<CaptionTrack> {
     if tracks.is_empty() {
         return None;
     }
-    tracks
+    let manual = tracks
         .iter()
         .find(|t| t.language_code.starts_with(preferred_lang) && t.kind.as_deref() != Some("asr"))
-        .or_else(|| tracks.iter().find(|t| t.language_code.starts_with(preferred_lang) && t.kind.as_deref() == Some("asr")))
+        .cloned();
+    if manual.is_some() || !allow_asr {
+        return manual;
+    }
+    tracks
+        .iter()
+        .find(|t| t.language_code.starts_with(preferred_lang) && t.kind.as_deref() == Some("asr"))
         .or_else(|| tracks.iter().find(|t| t.kind.as_deref() == Some("asr")))
         .or_else(|| tracks.first())
         .cloned()
 }
 
-pub async fn fetch_youtube_transcript(
+pub async fn fetch_youtube_transcript_with_mode(
     http: &reqwest::Client,
     youtube_id: &str,
     preferred_lang: &str,
+    allow_asr: bool,
 ) -> Result<Vec<ParsedSegment>, String> {
     let clients = [
         ("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14)"),
@@ -355,7 +362,7 @@ pub async fn fetch_youtube_transcript(
         }
     }
 
-    let track = select_track(found_tracks, preferred_lang).ok_or_else(|| {
+    let track = select_track(found_tracks, preferred_lang, allow_asr).ok_or_else(|| {
         "Không lấy được phụ đề tự động từ YouTube (video tắt CC hoặc YouTube chặn IP). Hãy dán hoặc tải lên file .srt / .vtt.".to_string()
     })?;
 

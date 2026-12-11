@@ -18,7 +18,7 @@ use std::time::Duration;
 use crate::db::{seed_user_sample_videos, SharedState};
 use crate::srs::{calculate_next_srs, SrsState};
 use crate::youtube::{
-    extract_youtube_id, fetch_youtube_metadata, fetch_youtube_transcript, parse_subtitles,
+    extract_youtube_id, fetch_youtube_metadata, fetch_youtube_transcript_with_mode, parse_subtitles,
 };
 
 #[derive(Embed)]
@@ -779,8 +779,8 @@ async fn import_video(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     };
 
-    let use_whisper = body.use_whisper.unwrap_or(false) && sub_text.trim().is_empty();
-    if use_whisper && !is_groq_key(&user.api_key) {
+    let force_whisper = body.use_whisper.unwrap_or(false) && sub_text.trim().is_empty();
+    if force_whisper && !is_groq_key(&user.api_key) {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "Cần nhập Groq API Key (gsk_...) trong Cài đặt để bóc phụ đề bằng Whisper AI.",
@@ -788,13 +788,45 @@ async fn import_video(
     }
 
     if let Some((id, vid_json)) = &existing_video {
-        if sub_text.trim().is_empty() && !use_whisper {
+        if sub_text.trim().is_empty() && !force_whisper {
             let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
             let _ = db.execute(
                 "INSERT OR IGNORE INTO user_videos (user_id, video_id) VALUES (?1, ?2)",
                 params![user.id, id],
             );
             return Ok((StatusCode::OK, Json(json!({ "video": vid_json, "alreadyExists": true }))));
+        }
+    }
+
+    // Decide source: manual SRT/VTT -> manual YouTube captions (no ASR) -> Whisper AI (if Groq key) -> ASR fallback
+    let mut use_whisper = force_whisper;
+    let mut preloaded_segments: Option<Vec<crate::youtube::ParsedSegment>> = None;
+
+    if !sub_text.trim().is_empty() {
+        let segs = parse_subtitles(&sub_text);
+        if segs.is_empty() {
+            return Err(err(StatusCode::BAD_REQUEST, "Không đọc được câu nào từ nội dung SRT/VTT."));
+        }
+        preloaded_segments = Some(segs);
+    } else if !use_whisper {
+        match fetch_youtube_transcript_with_mode(&state.http, &youtube_id, &lang, false).await {
+            Ok(segs) if !segs.is_empty() => {
+                preloaded_segments = Some(segs);
+            }
+            _ if is_groq_key(&user.api_key) => {
+                use_whisper = true;
+            }
+            _ => {
+                match fetch_youtube_transcript_with_mode(&state.http, &youtube_id, &lang, true).await {
+                    Ok(segs) => preloaded_segments = Some(segs),
+                    Err(msg) => {
+                        return Err((
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            Json(json!({ "error": msg, "needsManualSubtitle": true })),
+                        ));
+                    }
+                }
+            }
         }
     }
 
@@ -884,23 +916,7 @@ async fn import_video(
         ));
     }
 
-    let segments = if !sub_text.trim().is_empty() {
-        let segs = parse_subtitles(&sub_text);
-        if segs.is_empty() {
-            return Err(err(StatusCode::BAD_REQUEST, "Không đọc được câu nào từ nội dung SRT/VTT."));
-        }
-        segs
-    } else {
-        match fetch_youtube_transcript(&state.http, &youtube_id, &lang).await {
-            Ok(segs) => segs,
-            Err(msg) => {
-                return Err((
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    Json(json!({ "error": msg, "needsManualSubtitle": true })),
-                ));
-            }
-        }
-    };
+    let segments = preloaded_segments.unwrap_or_default();
 
     let meta = fetch_youtube_metadata(&state.http, &youtube_id).await;
     let final_title = body

@@ -112,7 +112,7 @@ export function Home() {
                 className="rounded border-neutral-300 dark:border-neutral-700 accent-indigo-600"
               />
               <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-              <span>Bóc phụ đề bằng Whisper AI (Groq)</span>
+              <span>Luôn bóc bằng Whisper AI (mặc định tự dùng Whisper nếu video chưa có phụ đề chuẩn)</span>
             </label>
           </div>
           {useWhisper && (
