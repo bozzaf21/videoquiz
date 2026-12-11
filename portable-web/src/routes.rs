@@ -710,15 +710,22 @@ async fn get_video(State(state): State<SharedState>, headers: HeaderMap, Path(id
 
     let whisper_status: Value = db
         .query_row(
-            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN status='done' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END), 0)
+            "SELECT
+                COALESCE(SUM(CASE WHEN chunk_idx >= 0 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status='done' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status='preparing' THEN 1 ELSE 0 END), 0),
+                COALESCE(MAX(CASE WHEN status='failed' THEN error ELSE NULL END), '')
              FROM whisper_jobs WHERE video_id = ?1",
             params![id],
             |r| {
                 let total: i64 = r.get(0)?;
                 let done: i64 = r.get(1)?;
                 let failed: i64 = r.get(2)?;
-                Ok(if total > 0 {
-                    json!({ "total": total, "done": done, "failed": failed })
+                let preparing: i64 = r.get(3)?;
+                let error: String = r.get(4)?;
+                Ok(if total > 0 || preparing > 0 || failed > 0 {
+                    json!({ "total": total, "done": done, "failed": failed, "preparing": preparing > 0, "error": error })
                 } else {
                     Value::Null
                 })
@@ -831,9 +838,6 @@ async fn import_video(
     }
 
     if use_whisper {
-        let chunks = crate::whisper::prepare_whisper_chunks(&youtube_id)
-            .await
-            .map_err(|e| err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
         let meta = fetch_youtube_metadata(&state.http, &youtube_id).await;
         let final_title = body
             .title
@@ -841,7 +845,7 @@ async fn import_video(
             .filter(|t| !t.is_empty())
             .unwrap_or(meta.title);
 
-        let (vid_id, first_job_id, total_chunks) = {
+        let vid_id = {
             let mut db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
             let tx = db.transaction().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
             let vid_id = if let Some((id, _)) = existing_video {
@@ -868,28 +872,17 @@ async fn import_video(
                 params![user.id, vid_id],
             )
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-            let mut first_id = 0_i64;
-            let total = chunks.len();
-            for (c_idx, offset_sec, path) in &chunks {
-                let st = if *c_idx == 0 { "processing" } else { "pending" };
-                tx.execute(
-                    "INSERT INTO whisper_jobs (video_id, user_id, youtube_id, lang, chunk_idx, offset_sec, chunk_path, status)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![vid_id, user.id, youtube_id, lang, c_idx, offset_sec, path, st],
-                )
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                if *c_idx == 0 {
-                    first_id = tx.last_insert_rowid();
-                }
-            }
+            tx.execute(
+                "INSERT INTO whisper_jobs (video_id, user_id, youtube_id, lang, chunk_idx, offset_sec, chunk_path, status)
+                 VALUES (?1, ?2, ?3, ?4, -1, 0, '', 'preparing')",
+                params![vid_id, user.id, youtube_id, lang],
+            )
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
             tx.commit().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            (vid_id, first_id, total)
+            vid_id
         };
 
-        if first_job_id > 0 {
-            let _ = crate::whisper::process_job(&state, first_job_id).await;
-        }
+        crate::whisper::spawn_whisper_pipeline(state.clone(), vid_id, user.id, youtube_id, lang);
 
         let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
         let video = db
@@ -912,7 +905,7 @@ async fn import_video(
 
         return Ok((
             StatusCode::CREATED,
-            Json(json!({ "video": video, "whisperChunks": total_chunks })),
+            Json(json!({ "video": video })),
         ));
     }
 

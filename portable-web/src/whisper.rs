@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-const CHUNK_SECONDS: u64 = 900; // 15 minutes (~14 MB at 128kbps m4a copy, safely under Groq 25 MB limit)
+const CHUNK_SECONDS: u64 = 300; // 5 minutes (~4.5 MB at 128kbps m4a copy, super fast upload & transcription)
 
 pub enum TranscribeErr {
     RateLimit(u64),
@@ -321,6 +321,54 @@ pub async fn process_job(state: &SharedState, job_id: i64) -> Result<(), String>
     }
 }
 
+pub fn spawn_whisper_pipeline(
+    state: SharedState,
+    video_id: i64,
+    user_id: String,
+    youtube_id: String,
+    lang: String,
+) {
+    tokio::spawn(async move {
+        match prepare_whisper_chunks(&youtube_id).await {
+            Ok(chunks) => {
+                let first_id: i64 = {
+                    let Ok(mut db) = state.db.lock() else { return };
+                    let Ok(tx) = db.transaction() else { return };
+                    let _ = tx.execute(
+                        "DELETE FROM whisper_jobs WHERE video_id = ?1 AND chunk_idx = -1",
+                        params![video_id],
+                    );
+                    let mut fid = 0_i64;
+                    for (c_idx, offset_sec, path) in &chunks {
+                        let st = if *c_idx == 0 { "processing" } else { "pending" };
+                        let _ = tx.execute(
+                            "INSERT INTO whisper_jobs (video_id, user_id, youtube_id, lang, chunk_idx, offset_sec, chunk_path, status)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                            params![video_id, user_id, youtube_id, lang, c_idx, offset_sec, path, st],
+                        );
+                        if *c_idx == 0 {
+                            fid = tx.last_insert_rowid();
+                        }
+                    }
+                    let _ = tx.commit();
+                    fid
+                };
+                if first_id > 0 {
+                    let _ = process_job(&state, first_id).await;
+                }
+            }
+            Err(msg) => {
+                if let Ok(db) = state.db.lock() {
+                    let _ = db.execute(
+                        "UPDATE whisper_jobs SET status = 'failed', error = ?1 WHERE video_id = ?2 AND chunk_idx = -1",
+                        params![msg, video_id],
+                    );
+                }
+            }
+        }
+    });
+}
+
 pub fn spawn_whisper_worker(state: SharedState) {
     tokio::spawn(async move {
         loop {
@@ -366,12 +414,12 @@ mod tests {
                 { "start": 3.8, "end": 7.0, "text": "Second line." }
             ]
         });
-        let segs = parse_whisper_segments(&v, 900.0);
+        let segs = parse_whisper_segments(&v, 300.0);
         assert_eq!(segs.len(), 2);
-        assert_eq!(segs[0].start_sec, 900.5);
-        assert_eq!(segs[0].end_sec, 903.8);
+        assert_eq!(segs[0].start_sec, 300.5);
+        assert_eq!(segs[0].end_sec, 303.8);
         assert_eq!(segs[0].text, "Hello world.");
-        assert_eq!(segs[1].start_sec, 903.8);
+        assert_eq!(segs[1].start_sec, 303.8);
     }
 
     #[test]

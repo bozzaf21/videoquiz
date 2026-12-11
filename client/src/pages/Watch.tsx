@@ -39,7 +39,13 @@ export function Watch({ onVocabChanged }: WatchProps) {
   const [video, setVideo] = useState<Video | null>(null);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [progress, setProgress] = useState<ProgressEntry[]>([]);
-  const [whisperStatus, setWhisperStatus] = useState<{ total: number; done: number; failed?: number } | null>(null);
+  const [whisperStatus, setWhisperStatus] = useState<{
+    total: number;
+    done: number;
+    failed?: number;
+    preparing?: boolean;
+    error?: string;
+  } | null>(null);
   const [savedWords, setSavedWords] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -71,7 +77,9 @@ export function Watch({ onVocabChanged }: WatchProps) {
   }, [activeIdx, mode]);
 
   useEffect(() => {
-    if (!whisperStatus || whisperStatus.done >= whisperStatus.total) return;
+    const active = whisperStatus && (whisperStatus.preparing || whisperStatus.done < whisperStatus.total);
+    if (!active) return;
+    const ms = segments.length === 0 ? 3000 : 10000;
     const t = setInterval(() => {
       api
         .getVideo(videoId)
@@ -80,9 +88,9 @@ export function Watch({ onVocabChanged }: WatchProps) {
           setWhisperStatus(vRes.whisperStatus ?? null);
         })
         .catch(() => {});
-    }, 10000);
+    }, ms);
     return () => clearInterval(t);
-  }, [videoId, whisperStatus?.done, whisperStatus?.total]);
+  }, [videoId, segments.length, whisperStatus?.preparing, whisperStatus?.done, whisperStatus?.total]);
 
   useEffect(() => {
     if (!Number.isInteger(videoId) || videoId <= 0) {
@@ -306,11 +314,15 @@ export function Watch({ onVocabChanged }: WatchProps) {
           <h1 className="font-semibold text-base md:text-lg truncate">{video.title}</h1>
           <p className="text-xs text-neutral-500">
             {video.channel} • {segments.length} câu phụ đề
-            {whisperStatus && whisperStatus.done < whisperStatus.total && (
+            {whisperStatus?.preparing ? (
+              <span className="text-indigo-500 font-medium"> • Đang tải audio & bóc 5 phút đầu...</span>
+            ) : whisperStatus && whisperStatus.done < whisperStatus.total ? (
               <span className="text-indigo-500 font-medium">
                 {' '}• Whisper AI đang bóc {whisperStatus.done}/{whisperStatus.total} phần...
               </span>
-            )}
+            ) : whisperStatus?.failed && whisperStatus.error && segments.length === 0 ? (
+              <span className="text-rose-500 font-medium"> • Lỗi Whisper: {whisperStatus.error}</span>
+            ) : null}
           </p>
         </div>
       </div>
