@@ -1249,13 +1249,18 @@ async fn lookup_gemini(http: &reqwest::Client, api_key: &str, word: &str, senten
     None
 }
 
-async fn translate_with_gemini(http: &reqwest::Client, api_key: &str, text: &str) -> String {
+async fn translate_with_gemini(http: &reqwest::Client, api_key: &str, text: &str, context: &str) -> String {
     if api_key.is_empty() {
         return String::new();
     }
+    let ctx_line = if context.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\nSurrounding context (use only to understand cut-off phrases, translate ONLY Target): \"{}\"", context.trim())
+    };
     let prompt = format!(
-        "Translate this English sentence into simple, clear, everyday Vietnamese for language learners.\nRules:\n- Stay faithful and close to the original meaning so learners can easily map English to Vietnamese.\n- Translate idioms and slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing or stiff Sino-Vietnamese.\nReturn JSON only: {{\"translation\": \"...\"}}.\nSentence: \"{}\"",
-        text
+        "Translate the Target English text into smooth, natural, everyday Vietnamese for language learners.\nRules:\n- Stay faithful to the real meaning in context while sounding like natural Vietnamese.\n- Translate conversational phrases, idioms, and slang naturally (e.g. \"with that being said\" = \"tuy nhiên\" / \"nhưng dù sao\", \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never stiff word-for-word phrasing like \"nói như vậy\" or \"rất, rất\".\n- If Target is cut mid-sentence, use the context to translate the fragment naturally.\nReturn JSON only: {{\"translation\": \"...\"}}.{}\nTarget: \"{}\"",
+        ctx_line, text
     );
     if is_groq_key(api_key) {
         if let Ok(val) = call_groq_json(
@@ -1326,6 +1331,7 @@ async fn translate_sentence(
 ) -> Result<Json<Value>, ApiErr> {
     let user = require_user(&state, &headers)?;
     let text = q.get("text").map(|s| s.trim()).unwrap_or("");
+    let context = q.get("context").map(|s| s.trim()).unwrap_or("");
     if text.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Thiếu câu cần dịch."));
     }
@@ -1336,7 +1342,7 @@ async fn translate_sentence(
         String::new()
     };
     let cache_key = if !api_key.is_empty() {
-        format!("tr:ai4:vi:{}", text)
+        format!("tr:ai5:vi:{}", text)
     } else {
         format!("tr:vi:{}", text)
     };
@@ -1351,7 +1357,7 @@ async fn translate_sentence(
     }
 
     let (translation, should_cache) = if !api_key.is_empty() {
-        let g = translate_with_gemini(&state.http, &api_key, text).await;
+        let g = translate_with_gemini(&state.http, &api_key, text, context).await;
         if !g.is_empty() {
             (g, true)
         } else {
@@ -1671,7 +1677,7 @@ async fn lookup_word(
                 if has_gemini {
                     if let Ok(db) = state.db.lock() {
                         if let Ok(Some(shared_tr)) = db
-                            .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![format!("tr:ai4:vi:{}", sentence)], |r| r.get::<_, String>(0))
+                            .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![format!("tr:ai5:vi:{}", sentence)], |r| r.get::<_, String>(0))
                             .optional()
                         {
                             if !shared_tr.is_empty() {
@@ -1718,7 +1724,7 @@ async fn lookup_word(
             .filter(|s| !s.is_empty())
             .map(str::to_string);
         if !sentence.is_empty() {
-            let shared_key = format!("tr:ai4:vi:{}", sentence);
+            let shared_key = format!("tr:ai5:vi:{}", sentence);
             if let Ok(db) = state.db.lock() {
                 if let Ok(Some(existing)) = db
                     .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![shared_key], |r| r.get::<_, String>(0))

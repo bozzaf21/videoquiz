@@ -52,6 +52,10 @@ pub fn build_multipart_body(boundary: &str, audio_bytes: &[u8], filename: &str, 
     push_field("model", "whisper-large-v3-turbo");
     push_field("response_format", "verbose_json");
     push_field("timestamp_granularities[]", "segment");
+    push_field(
+        "prompt",
+        "Hello, welcome. Let's transcribe clearly with proper capitalization and punctuation.",
+    );
     if !lang.trim().is_empty() {
         push_field("language", lang.trim());
     }

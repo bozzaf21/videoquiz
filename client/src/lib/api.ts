@@ -140,9 +140,11 @@ export const api = {
     if (sentence) params.set('sentence', sentence);
     return request<LookupResponse>(`/api/lookup?${params.toString()}`);
   },
-  translateSentence: (text: string, mode: 'google' | 'gemini' = 'google') =>
+  translateSentence: (text: string, mode: 'google' | 'gemini' = 'google', context?: string) =>
     request<{ translation: string }>(
-      `/api/lookup/translate?text=${encodeURIComponent(text)}${mode === 'gemini' ? '&mode=gemini' : ''}`
+      `/api/lookup/translate?text=${encodeURIComponent(text)}${mode === 'gemini' ? '&mode=gemini' : ''}${
+        context ? `&context=${encodeURIComponent(context)}` : ''
+      }`
     ),
   getDeepRecent: () =>
     request<{ items: Array<{ term: string; result: DeepLookupEntry }> }>('/api/lookup/deep/recent'),

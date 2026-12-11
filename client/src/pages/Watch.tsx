@@ -130,24 +130,30 @@ export function Watch({ onVocabChanged }: WatchProps) {
     if (!showTrans) return;
     let cancelled = false;
     const targets = [activeIdx, activeIdx + 1, activeIdx + 2]
-      .map((i) => segments[i]?.text.trim())
-      .filter((t): t is string => Boolean(t && !transMap[t]));
+      .map((i) => ({
+        idx: i,
+        text: segments[i]?.text.trim() ?? '',
+      }))
+      .filter((item) => item.text && !transMap[item.text]);
     if (!targets.length) return;
 
     const currentText = activeSegment?.text.trim();
     if (currentText && !transMap[currentText]) setTranslating(true);
 
     Promise.all(
-      targets.map((text) =>
-        api
-          .translateSentence(text, 'gemini')
+      targets.map(({ idx, text }) => {
+        const ctx = [segments[idx - 1]?.text.trim(), segments[idx + 1]?.text.trim()]
+          .filter(Boolean)
+          .join(' ... ');
+        return api
+          .translateSentence(text, 'gemini', ctx || undefined)
           .then((res) => {
             if (!cancelled && res.translation) {
               setTransMap((prev) => (prev[text] ? prev : { ...prev, [text]: res.translation }));
             }
           })
-          .catch(() => {})
-      )
+          .catch(() => {});
+      })
     ).finally(() => {
       if (!cancelled) setTranslating(false);
     });
