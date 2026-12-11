@@ -57,6 +57,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/vocab/{id}", axum::routing::patch(patch_vocab).delete(delete_vocab))
         .route("/api/word-bank", get(list_word_bank))
         .route("/api/word-bank/stats", get(word_bank_stats))
+        .route("/api/word-bank/daily-limit", post(set_word_bank_daily_limit))
         .route("/api/word-bank/{word}", get(get_word_bank_detail))
         .route("/api/progress", post(save_progress))
         .fallback(serve_spa)
@@ -2359,7 +2360,46 @@ async fn word_bank_stats(State(state): State<SharedState>, headers: HeaderMap) -
         }
     }
 
-    Ok(Json(json!({ "tiers": tiers })))
+    let limit: i64 = db
+        .query_row("SELECT daily_word_limit FROM users WHERE id = ?1", params![user.id], |r| r.get(0))
+        .unwrap_or(15)
+        .clamp(1, 200);
+    let used: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM vocab_items
+             WHERE user_id = ?1 AND source = 'word_bank' AND status != 'mastered'
+               AND date(created_at, 'localtime') = date('now', 'localtime')",
+            params![user.id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let remaining = (limit - used).max(0);
+
+    Ok(Json(json!({
+        "tiers": tiers,
+        "daily": { "limit": limit, "used": used, "remaining": remaining }
+    })))
+}
+
+#[derive(Deserialize)]
+struct DailyLimitBody {
+    limit: Option<i64>,
+}
+
+async fn set_word_bank_daily_limit(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<DailyLimitBody>,
+) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let limit = body.limit.unwrap_or(15).clamp(1, 200);
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    db.execute(
+        "UPDATE users SET daily_word_limit = ?1 WHERE id = ?2",
+        params![limit, user.id],
+    )
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({ "limit": limit })))
 }
 
 async fn get_word_bank_detail(

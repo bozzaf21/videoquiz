@@ -37,6 +37,11 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [stats, setStats] = useState<Record<string, WordBankTierStats>>({});
+  const [daily, setDaily] = useState<{ limit: number; used: number; remaining: number }>({
+    limit: 15,
+    used: 0,
+    remaining: 15,
+  });
 
   // Study session / detail state
   const [sessionWords, setSessionWords] = useState<WordBankItem[]>([]);
@@ -51,7 +56,13 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
   const [currentEntry, setCurrentEntry] = useState<DeepLookupEntry | null>(null);
 
   const loadStats = useCallback(() => {
-    api.getWordBankStats().then((res) => setStats(res.tiers)).catch(() => {});
+    api
+      .getWordBankStats()
+      .then((res) => {
+        setStats(res.tiers);
+        if (res.daily) setDaily(res.daily);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -156,11 +167,28 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
     };
   }, [activeWordItem, inSession, sessionIdx, sessionWords, fetchWordDetail, saveWordStatus]);
 
+  const handleLimitChange = async (nextLimit: number) => {
+    setDaily((prev) => ({
+      limit: nextLimit,
+      used: prev.used,
+      remaining: Math.max(0, nextLimit - prev.used),
+    }));
+    await api.setWordBankDailyLimit(nextLimit).catch(() => {});
+    loadStats();
+  };
+
   const handleStart15 = async () => {
-    if (startingSession) return;
+    if (startingSession || daily.remaining <= 0) return;
     setStartingSession(true);
     try {
-      const res = await api.getWordBank({ tier, level, status: 'unlearned', search, page: 1, limit: 15 });
+      const res = await api.getWordBank({
+        tier,
+        level,
+        status: 'unlearned',
+        search,
+        page: 1,
+        limit: daily.remaining,
+      });
       if (res.items.length > 0) {
         autoSavedRef.current.clear();
         setInSession(true);
@@ -359,8 +387,8 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 sm:w-52">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 sm:w-44">
             <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -370,14 +398,36 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
               className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
+          <label className="inline-flex items-center gap-1.5 text-xs text-neutral-500 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl px-2.5 py-1.5 shrink-0">
+            <span>Mục tiêu:</span>
+            <select
+              value={daily.limit}
+              onChange={(e) => void handleLimitChange(Number(e.target.value))}
+              aria-label="Số từ mỗi ngày"
+              className="bg-transparent font-semibold text-neutral-900 dark:text-white focus:outline-none"
+            >
+              {[5, 10, 15, 20, 30, 50].map((n) => (
+                <option key={n} value={n} className="bg-white dark:bg-neutral-900">
+                  {n} từ/ngày
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             onClick={handleStart15}
-            disabled={startingSession}
+            disabled={startingSession || daily.remaining <= 0}
+            title={daily.remaining <= 0 ? 'Đã đủ mục tiêu hôm nay — sang ngày mai sẽ tự reset' : undefined}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50 shrink-0"
           >
             {startingSession ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-            <span>Học 15 từ mới</span>
+            <span>
+              {daily.remaining <= 0
+                ? `Đã xong hôm nay (${daily.used}/${daily.limit})`
+                : daily.used > 0
+                  ? `Học tiếp ${daily.remaining} từ mới`
+                  : `Học ${daily.limit} từ mới`}
+            </span>
           </button>
         </div>
       </div>

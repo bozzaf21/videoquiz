@@ -94,6 +94,7 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             username TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
             api_key TEXT NOT NULL DEFAULT '',
+            daily_word_limit INTEGER NOT NULL DEFAULT 15,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE TABLE IF NOT EXISTS sessions (
@@ -121,6 +122,7 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
     )?;
 
     let _ = conn.execute("ALTER TABLE vocab_items ADD COLUMN source TEXT NOT NULL DEFAULT 'video'", []);
+    let _ = conn.execute("ALTER TABLE users ADD COLUMN daily_word_limit INTEGER NOT NULL DEFAULT 15", []);
     let _ = conn.execute("UPDATE whisper_jobs SET status = 'pending' WHERE status = 'processing'", []);
     seed_sample_videos(conn)?;
     seed_word_bank(conn)?;

@@ -224,7 +224,15 @@ export const api = {
     }>(`/api/word-bank?${q.toString()}`);
   },
   getWordBankStats: () =>
-    request<{ tiers: Record<string, WordBankTierStats> }>('/api/word-bank/stats'),
+    request<{
+      tiers: Record<string, WordBankTierStats>;
+      daily?: { limit: number; used: number; remaining: number };
+    }>('/api/word-bank/stats'),
+  setWordBankDailyLimit: (limit: number) =>
+    request<{ limit: number }>('/api/word-bank/daily-limit', {
+      method: 'POST',
+      body: JSON.stringify({ limit }),
+    }),
   getWordBankDetail: (word: string) =>
     request<{
       ok: boolean;
