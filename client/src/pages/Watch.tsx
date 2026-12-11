@@ -71,6 +71,20 @@ export function Watch({ onVocabChanged }: WatchProps) {
   }, [activeIdx, mode]);
 
   useEffect(() => {
+    if (!whisperStatus || whisperStatus.done >= whisperStatus.total) return;
+    const t = setInterval(() => {
+      api
+        .getVideo(videoId)
+        .then((vRes) => {
+          setSegments(vRes.segments);
+          setWhisperStatus(vRes.whisperStatus ?? null);
+        })
+        .catch(() => {});
+    }, 10000);
+    return () => clearInterval(t);
+  }, [videoId, whisperStatus?.done, whisperStatus?.total]);
+
+  useEffect(() => {
     if (!Number.isInteger(videoId) || videoId <= 0) {
       setError('ID video không hợp lệ.');
       setLoading(false);

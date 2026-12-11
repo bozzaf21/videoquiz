@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FileText, Loader2, Play, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import { FileText, Loader2, Play, Plus, Trash2, Upload } from 'lucide-react';
 import { api, type Video } from '../lib/api';
 
 export function Home() {
@@ -11,7 +11,6 @@ export function Home() {
   const [title, setTitle] = useState('');
   const [subtitleText, setSubtitleText] = useState('');
   const [showManualSub, setShowManualSub] = useState(false);
-  const [useWhisper, setUseWhisper] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
 
@@ -37,7 +36,6 @@ export function Home() {
         url: url.trim(),
         title: title.trim() || undefined,
         subtitleText: subtitleText.trim() || undefined,
-        useWhisper,
       });
       navigate(`/watch/${res.video.id}`);
     } catch (err) {
@@ -94,7 +92,7 @@ export function Home() {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs">
+          <div className="flex items-center gap-3 text-xs">
             <button
               type="button"
               onClick={() => setShowManualSub((v) => !v)}
@@ -103,23 +101,7 @@ export function Home() {
               <FileText className="w-3.5 h-3.5" />
               <span>{showManualSub ? 'Ẩn nhập phụ đề thủ công' : 'Hoặc dán / tải file .srt, .vtt'}</span>
             </button>
-
-            <label className="inline-flex items-center gap-1.5 cursor-pointer text-neutral-600 dark:text-neutral-300 select-none">
-              <input
-                type="checkbox"
-                checked={useWhisper}
-                onChange={(e) => setUseWhisper(e.target.checked)}
-                className="rounded border-neutral-300 dark:border-neutral-700 accent-indigo-600"
-              />
-              <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-              <span>Luôn bóc bằng Whisper AI (mặc định tự dùng Whisper nếu video chưa có phụ đề chuẩn)</span>
-            </label>
           </div>
-          {useWhisper && (
-            <p className="text-[11px] text-indigo-600 dark:text-indigo-400">
-              Video dài sẽ tự cắt 20 phút/phần: bóc ngay 20 phút đầu để học liền, phần còn lại tự chạy ngầm.
-            </p>
-          )}
 
           {showManualSub && (
             <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-3">

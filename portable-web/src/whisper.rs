@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-const CHUNK_SECONDS: u64 = 1200; // 20 minutes (~7-9 MB AAC 48k mono, safely under Groq 25 MB limit)
+const CHUNK_SECONDS: u64 = 900; // 15 minutes (~14 MB at 128kbps m4a copy, safely under Groq 25 MB limit)
 
 pub enum TranscribeErr {
     RateLimit(u64),
@@ -147,7 +147,7 @@ pub async fn prepare_whisper_chunks(youtube_id: &str) -> Result<Vec<(i64, f64, S
         let dl = Command::new("yt-dlp")
             .args([
                 "-f",
-                "ba[ext=m4a]/ba",
+                "140/ba[ext=m4a]/ba",
                 "--no-playlist",
                 "-o",
                 out_tpl.to_str().unwrap_or(""),
@@ -174,25 +174,30 @@ pub async fn prepare_whisper_chunks(youtube_id: &str) -> Result<Vec<(i64, f64, S
             })
             .ok_or_else(|| "Không tìm thấy file audio sau khi tải.".to_string())?;
 
+        let is_m4a = downloaded
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("m4a"))
+            .unwrap_or(false);
         let chunk_tpl = dir.join(format!("{}_chunk_%03d.m4a", yt_id));
-        let ff = Command::new("ffmpeg")
-            .args([
-                "-y",
-                "-i",
-                downloaded.to_str().unwrap_or(""),
-                "-vn",
-                "-f",
-                "segment",
-                "-segment_time",
-                &CHUNK_SECONDS.to_string(),
-                "-c:a",
-                "aac",
-                "-b:a",
-                "48k",
-                "-ac",
-                "1",
-                chunk_tpl.to_str().unwrap_or(""),
-            ])
+        let mut ff_cmd = Command::new("ffmpeg");
+        ff_cmd.args([
+            "-y",
+            "-i",
+            downloaded.to_str().unwrap_or(""),
+            "-vn",
+            "-f",
+            "segment",
+            "-segment_time",
+            &CHUNK_SECONDS.to_string(),
+        ]);
+        if is_m4a {
+            ff_cmd.args(["-c:a", "copy"]);
+        } else {
+            ff_cmd.args(["-c:a", "aac", "-b:a", "48k", "-ac", "1"]);
+        }
+        ff_cmd.arg(chunk_tpl.to_str().unwrap_or(""));
+        let ff = ff_cmd
             .output()
             .map_err(|e| format!("Không chạy được ffmpeg (cần cài ffmpeg trên máy chủ): {}", e))?;
         let _ = std::fs::remove_file(&downloaded);
@@ -357,12 +362,12 @@ mod tests {
                 { "start": 3.8, "end": 7.0, "text": "Second line." }
             ]
         });
-        let segs = parse_whisper_segments(&v, 1200.0);
+        let segs = parse_whisper_segments(&v, 900.0);
         assert_eq!(segs.len(), 2);
-        assert_eq!(segs[0].start_sec, 1200.5);
-        assert_eq!(segs[0].end_sec, 1203.8);
+        assert_eq!(segs[0].start_sec, 900.5);
+        assert_eq!(segs[0].end_sec, 903.8);
         assert_eq!(segs[0].text, "Hello world.");
-        assert_eq!(segs[1].start_sec, 1203.8);
+        assert_eq!(segs[1].start_sec, 903.8);
     }
 
     #[test]
