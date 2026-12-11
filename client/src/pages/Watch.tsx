@@ -308,6 +308,38 @@ export function Watch({ onVocabChanged }: WatchProps) {
             />
           </div>
 
+          {showBottomSub && activeSegment && mode !== 'dictation' && (
+            <div className="hidden lg:block relative rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-16 py-4 space-y-1.5 text-center">
+              <p className="text-lg xl:text-xl leading-relaxed font-medium">
+                <ClickableSubtitle
+                  text={activeSegment.text}
+                  savedWords={savedWords}
+                  onSelectWord={(word, sentence) => setLookup({ word, sentence })}
+                />
+              </p>
+              {showTrans && (
+                <p className="text-sm text-amber-600 dark:text-amber-300">
+                  {transMap[activeSegment.text] ||
+                    (translating ? 'Đang dịch...' : 'Không có bản dịch cho câu này.')}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowTrans((v) => !v)}
+                aria-pressed={showTrans}
+                title="Dịch câu hiện tại"
+                className={`absolute right-3 top-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                  showTrans
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <Languages className="w-3.5 h-3.5" />
+                <span>Dịch</span>
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 overflow-x-auto">
             <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
               <button
@@ -427,40 +459,6 @@ export function Watch({ onVocabChanged }: WatchProps) {
               </button>
             </div>
           </div>
-
-          {showBottomSub && activeSegment && mode !== 'dictation' && (
-            <div className="hidden lg:block rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-5 py-4 space-y-2">
-              <div className="flex items-start justify-between gap-3">
-                <p className="flex-1 text-center text-lg xl:text-xl leading-relaxed font-medium">
-                  <ClickableSubtitle
-                    text={activeSegment.text}
-                    savedWords={savedWords}
-                    onSelectWord={(word, sentence) => setLookup({ word, sentence })}
-                  />
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowTrans((v) => !v)}
-                  aria-pressed={showTrans}
-                  title="Dịch câu hiện tại"
-                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                    showTrans
-                      ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
-                      : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                  }`}
-                >
-                  <Languages className="w-3.5 h-3.5" />
-                  <span>Dịch</span>
-                </button>
-              </div>
-              {showTrans && (
-                <p className="text-center text-sm text-amber-600 dark:text-amber-300">
-                  {transMap[activeSegment.text] ||
-                    (translating ? 'Đang dịch...' : 'Không có bản dịch cho câu này.')}
-                </p>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Right column: 3 Learning Tabs (always visible on mobile, toggleable on desktop) */}
