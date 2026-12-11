@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-const CHUNK_SECONDS: u64 = 300; // 5 minutes (~4.5 MB at 128kbps m4a copy, super fast upload & transcription)
+const CHUNK_SECONDS: u64 = 90; // 90s (~20 subtitle lines, ~1.4 MB m4a, fast initial load)
 
 pub enum TranscribeErr {
     RateLimit(u64),
@@ -506,7 +506,7 @@ pub fn spawn_whisper_pipeline(
 pub fn spawn_whisper_worker(state: SharedState) {
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(20)).await;
+            tokio::time::sleep(Duration::from_secs(10)).await;
             let next_id: Option<i64> = {
                 let Ok(db) = state.db.lock() else { continue };
                 let id = db

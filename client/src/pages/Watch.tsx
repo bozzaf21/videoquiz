@@ -315,7 +315,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
           <p className="text-xs text-neutral-500">
             {video.channel} • {segments.length} câu phụ đề
             {whisperStatus?.preparing ? (
-              <span className="text-indigo-500 font-medium"> • Đang tải audio & bóc 5 phút đầu...</span>
+              <span className="text-indigo-500 font-medium"> • Đang tải audio & bóc ~20 câu đầu...</span>
             ) : whisperStatus && whisperStatus.done < whisperStatus.total ? (
               <span className="text-indigo-500 font-medium">
                 {' '}• Whisper AI đang bóc {whisperStatus.done}/{whisperStatus.total} phần...
