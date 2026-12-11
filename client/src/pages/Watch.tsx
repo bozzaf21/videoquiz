@@ -3,10 +3,9 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
-  Eye,
-  EyeOff,
   Languages,
   Mic,
+  PanelRight,
   Pause,
   PenLine,
   Play,
@@ -50,7 +49,8 @@ export function Watch({ onVocabChanged }: WatchProps) {
   const [rate, setRate] = useState(1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [lookup, setLookup] = useState<{ word: string; sentence: string } | null>(null);
-  const [hideText, setHideText] = useState(false);
+  const [showBottomSub, setShowBottomSub] = useState(() => localStorage.getItem('echoline_bottom_sub') !== '0');
+  const [showSidePanel, setShowSidePanel] = useState(() => localStorage.getItem('echoline_side_panel') !== '0');
   const [showTrans, setShowTrans] = useState(false);
   const [transMap, setTransMap] = useState<Record<string, string>>({});
   const [translating, setTranslating] = useState(false);
@@ -271,7 +271,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
   }
 
   return (
-    <main className="max-w-6xl mx-auto px-3 sm:px-4 py-3 sm:py-6 space-y-3 sm:space-y-5">
+    <main className="max-w-[1560px] mx-auto px-3 sm:px-6 py-3 sm:py-5 space-y-3 sm:space-y-4">
       <div className="flex items-center gap-3">
         <Link
           to="/"
@@ -288,9 +288,9 @@ export function Watch({ onVocabChanged }: WatchProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left column: Video + Controls + Current Subtitle */}
-        <div className="lg:col-span-7 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left column: Video + Controls + Desktop Bottom Subtitle */}
+        <div className={showSidePanel ? 'lg:col-span-8 space-y-3.5' : 'lg:col-span-12 max-w-5xl mx-auto w-full space-y-3.5'}>
           <div className="sticky top-14 z-20 lg:static bg-neutral-50 dark:bg-neutral-950">
             <YouTubePlayer
               ref={playerRef}
@@ -376,12 +376,92 @@ export function Watch({ onVocabChanged }: WatchProps) {
                   {s}x
                 </button>
               ))}
+
+              <span className="hidden lg:inline-block w-px h-4 bg-neutral-200 dark:bg-neutral-800 mx-1" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBottomSub((v) => {
+                    const next = !v;
+                    localStorage.setItem('echoline_bottom_sub', next ? '1' : '0');
+                    return next;
+                  });
+                }}
+                aria-pressed={showBottomSub}
+                title="Bật/tắt phụ đề dưới video"
+                className={`hidden lg:inline-flex p-1.5 rounded-lg transition-colors ${
+                  showBottomSub
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <Subtitles className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSidePanel((v) => {
+                    const next = !v;
+                    localStorage.setItem('echoline_side_panel', next ? '1' : '0');
+                    return next;
+                  });
+                }}
+                aria-pressed={showSidePanel}
+                title="Bật/tắt bảng phụ đề bên cạnh"
+                className={`hidden lg:inline-flex p-1.5 rounded-lg transition-colors ${
+                  showSidePanel
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                }`}
+              >
+                <PanelRight className="w-4 h-4" />
+              </button>
             </div>
           </div>
+
+          {showBottomSub && activeSegment && mode !== 'dictation' && (
+            <div className="hidden lg:block rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-5 py-4 space-y-2">
+              <div className="flex items-start justify-between gap-3">
+                <p className="flex-1 text-center text-lg xl:text-xl leading-relaxed font-medium">
+                  <ClickableSubtitle
+                    text={activeSegment.text}
+                    savedWords={savedWords}
+                    onSelectWord={(word, sentence) => setLookup({ word, sentence })}
+                  />
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowTrans((v) => !v)}
+                  aria-pressed={showTrans}
+                  title="Dịch câu hiện tại"
+                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                    showTrans
+                      ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                      : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <Languages className="w-3.5 h-3.5" />
+                  <span>Dịch</span>
+                </button>
+              </div>
+              {showTrans && (
+                <p className="text-center text-sm text-amber-600 dark:text-amber-300">
+                  {transMap[activeSegment.text] ||
+                    (translating ? 'Đang dịch...' : 'Không có bản dịch cho câu này.')}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Right column: 3 Learning Tabs */}
-        <div className="lg:col-span-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden">
+        {/* Right column: 3 Learning Tabs (always visible on mobile, toggleable on desktop) */}
+        <div
+          className={`${
+            showSidePanel ? 'lg:col-span-4' : 'lg:hidden'
+          } rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden`}
+        >
           <div className="grid grid-cols-3 border-b border-neutral-200 dark:border-neutral-800 p-1.5 gap-1 bg-neutral-50 dark:bg-neutral-950/60">
             {[
               { key: 'transcript' as const, label: 'Phụ đề', icon: Subtitles },
@@ -406,7 +486,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
 
           <div className="p-4">
             {mode === 'transcript' && (
-              <div ref={transcriptListRef} className="space-y-1.5 max-h-[42vh] lg:max-h-[540px] overflow-y-auto pr-1">
+              <div ref={transcriptListRef} className="space-y-1.5 max-h-[42vh] lg:max-h-[620px] overflow-y-auto pr-1">
                 {segments.map((seg, i) => {
                   const isActive = i === activeIdx;
                   const dictScore = scoreMap.get(`${seg.idx}:dictation`);
