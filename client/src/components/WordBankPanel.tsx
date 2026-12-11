@@ -396,7 +396,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:w-44">
+          <div className="relative flex-1 min-w-[10rem] basis-full sm:basis-44">
             <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
