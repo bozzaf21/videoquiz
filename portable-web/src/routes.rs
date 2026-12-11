@@ -59,6 +59,10 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/word-bank/stats", get(word_bank_stats))
         .route("/api/word-bank/daily-limit", post(set_word_bank_daily_limit))
         .route("/api/word-bank/{word}", get(get_word_bank_detail))
+        .route("/api/daily-quests", get(get_daily_quests))
+        .route("/api/reading", get(list_readings).post(create_reading))
+        .route("/api/reading/generate", post(generate_reading))
+        .route("/api/reading/{id}", axum::routing::delete(delete_reading))
         .route("/api/progress", post(save_progress))
         .fallback(serve_spa)
         .with_state(state)
@@ -2400,6 +2404,225 @@ async fn set_word_bank_daily_limit(
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "limit": limit })))
+}
+
+async fn get_daily_quests(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+
+    let word_limit: i64 = db
+        .query_row("SELECT daily_word_limit FROM users WHERE id = ?1", params![user.id], |r| r.get(0))
+        .unwrap_or(15)
+        .clamp(1, 200);
+    let new_words_done: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM vocab_items
+             WHERE user_id = ?1 AND source = 'word_bank' AND status != 'mastered'
+               AND date(created_at, 'localtime') = date('now', 'localtime')",
+            params![user.id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let reviews_done: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM vocab_items
+             WHERE user_id = ?1 AND last_reviewed IS NOT NULL
+               AND date(last_reviewed, 'localtime') = date('now', 'localtime')",
+            params![user.id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let practice_done: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM practice_progress
+             WHERE user_id = ?1 AND date(updated_at, 'localtime') = date('now', 'localtime')",
+            params![user.id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    let mut stmt = db
+        .prepare(
+            "SELECT DISTINCT day FROM (
+                SELECT date(created_at, 'localtime') AS day FROM vocab_items WHERE user_id = ?1
+                UNION
+                SELECT date(last_reviewed, 'localtime') AS day FROM vocab_items WHERE user_id = ?1 AND last_reviewed IS NOT NULL
+                UNION
+                SELECT date(updated_at, 'localtime') AS day FROM practice_progress WHERE user_id = ?1
+                UNION
+                SELECT date(created_at, 'localtime') AS day FROM reading_articles WHERE user_id = ?1
+            ) WHERE day IS NOT NULL ORDER BY day DESC LIMIT 365",
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let days: Vec<String> = stmt
+        .query_map(params![user.id], |r| r.get::<_, String>(0))
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .filter_map(Result::ok)
+        .collect();
+
+    let today = chrono::Local::now().date_naive();
+    let mut streak = 0_i64;
+    let mut expected = today;
+    for (idx, d_str) in days.iter().enumerate() {
+        let Ok(d) = chrono::NaiveDate::parse_from_str(d_str, "%Y-%m-%d") else { continue };
+        if idx == 0 && d == today - chrono::Duration::days(1) {
+            expected = d;
+        }
+        if d == expected {
+            streak += 1;
+            expected -= chrono::Duration::days(1);
+        } else if d < expected {
+            break;
+        }
+    }
+
+    Ok(Json(json!({
+        "streak": streak,
+        "quests": {
+            "newWords": { "done": new_words_done, "target": word_limit },
+            "reviews": { "done": reviews_done, "target": 10 },
+            "practice": { "done": practice_done, "target": 5 },
+        }
+    })))
+}
+
+async fn list_readings(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    let mut stmt = db
+        .prepare(
+            "SELECT id, title, level, content, target_words, created_at
+             FROM reading_articles WHERE user_id = ?1 ORDER BY id DESC LIMIT 30",
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let items: Vec<Value> = stmt
+        .query_map(params![user.id], |r| {
+            let tw_raw: String = r.get(4)?;
+            let tw: Value = serde_json::from_str(&tw_raw).unwrap_or_else(|_| json!([]));
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "title": r.get::<_, String>(1)?,
+                "level": r.get::<_, String>(2)?,
+                "content": r.get::<_, String>(3)?,
+                "targetWords": tw,
+                "created_at": r.get::<_, String>(5)?,
+            }))
+        })
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+#[derive(Deserialize)]
+struct CreateReadingBody {
+    title: Option<String>,
+    level: Option<String>,
+    content: Option<String>,
+}
+
+async fn create_reading(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<CreateReadingBody>,
+) -> Result<(StatusCode, Json<Value>), ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let content = body.content.unwrap_or_default().trim().to_string();
+    if content.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "Vui lòng nhập nội dung bài đọc."));
+    }
+    let title = body
+        .title
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Bài đọc cá nhân".to_string());
+    let level = body
+        .level
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "B1".to_string());
+
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    db.execute(
+        "INSERT INTO reading_articles (user_id, title, level, content, target_words) VALUES (?1, ?2, ?3, ?4, '[]')",
+        params![user.id, title, level, content],
+    )
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let id = db.last_insert_rowid();
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "item": { "id": id, "title": title, "level": level, "content": content, "targetWords": [] } })),
+    ))
+}
+
+async fn generate_reading(State(state): State<SharedState>, headers: HeaderMap) -> Result<(StatusCode, Json<Value>), ApiErr> {
+    let user = require_user(&state, &headers)?;
+    if !is_groq_key(&user.api_key) {
+        return Err(err(StatusCode::BAD_REQUEST, "Cần nhập Groq API Key (gsk_...) trong Cài đặt để tạo bài đọc."));
+    }
+
+    let words: Vec<String> = {
+        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+        let mut stmt = db
+            .prepare("SELECT word FROM vocab_items WHERE user_id = ?1 AND status IN ('new', 'learning') ORDER BY RANDOM() LIMIT 8")
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let mut list: Vec<String> = stmt
+            .query_map(params![user.id], |r| r.get::<_, String>(0))
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .filter_map(Result::ok)
+            .collect();
+        if list.len() < 3 {
+            let mut wb_stmt = db
+                .prepare("SELECT word FROM word_bank WHERE level IN ('A2', 'B1') ORDER BY RANDOM() LIMIT 6")
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            list = wb_stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+                .filter_map(Result::ok)
+                .collect();
+        }
+        list
+    };
+
+    let prompt = format!(
+        "Write an engaging short English reading passage (120-160 words, clear B1-B2 level) that naturally uses these target words: {}.\nReturn strictly valid JSON: {{\"title\": \"Short engaging title\", \"level\": \"B1\", \"content\": \"The full passage in 2-3 short paragraphs.\"}}",
+        words.join(", ")
+    );
+    let val = call_groq_json(&state.http, &user.api_key, &prompt, GROQ_TRANSLATE_MODELS, 25)
+        .await
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Không tạo được bài đọc: {}", e)))?;
+
+    let title = val.get("title").and_then(|v| v.as_str()).unwrap_or("AI Reading Practice").trim().to_string();
+    let level = val.get("level").and_then(|v| v.as_str()).unwrap_or("B1").trim().to_ascii_uppercase();
+    let content = val.get("content").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if content.is_empty() {
+        return Err(err(StatusCode::BAD_GATEWAY, "AI trả về nội dung trống."));
+    }
+
+    let tw_json = serde_json::to_string(&words).unwrap_or_else(|_| "[]".to_string());
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    db.execute(
+        "INSERT INTO reading_articles (user_id, title, level, content, target_words) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![user.id, title, level, content, tw_json],
+    )
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let id = db.last_insert_rowid();
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "item": { "id": id, "title": title, "level": level, "content": content, "targetWords": words } })),
+    ))
+}
+
+async fn delete_reading(State(state): State<SharedState>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    let changes = db
+        .execute("DELETE FROM reading_articles WHERE id = ?1 AND user_id = ?2", params![id, user.id])
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if changes == 0 {
+        return Err(err(StatusCode::NOT_FOUND, "Không tìm thấy bài đọc."));
+    }
+    Ok(Json(json!({ "deleted": true })))
 }
 
 async fn get_word_bank_detail(

@@ -6,6 +6,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { Home } from './pages/Home';
 import { Watch } from './pages/Watch';
 import { Vocab } from './pages/Vocab';
+import { Reading } from './pages/Reading';
 import { Review } from './pages/Review';
 import { Lookup } from './pages/Lookup';
 import { api, type AuthUser } from './lib/api';
@@ -137,6 +138,7 @@ export function App() {
               <Route path="/" element={<Home />} />
               <Route path="/watch/:id" element={<Watch onVocabChanged={refreshVocabCount} />} />
               <Route path="/vocab" element={<Vocab onVocabChanged={refreshVocabCount} />} />
+              <Route path="/reading" element={<Reading onVocabChanged={refreshVocabCount} />} />
               <Route path="/review" element={<Review onVocabChanged={refreshVocabCount} />} />
               <Route
                 path="/lookup"

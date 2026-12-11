@@ -85,6 +85,24 @@ export interface WordBankTierStats {
   levels: Record<string, { total: number; learning: number; mastered: number }>;
 }
 
+export interface DailyQuestsResponse {
+  streak: number;
+  quests: {
+    newWords: { done: number; target: number };
+    reviews: { done: number; target: number };
+    practice: { done: number; target: number };
+  };
+}
+
+export interface ReadingArticle {
+  id: number;
+  title: string;
+  level: string;
+  content: string;
+  targetWords: string[];
+  created_at?: string;
+}
+
 export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
 
 export interface DeepLookupEntry {
@@ -233,6 +251,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ limit }),
     }),
+  getDailyQuests: () => request<DailyQuestsResponse>('/api/daily-quests'),
+  getReadings: () => request<{ items: ReadingArticle[] }>('/api/reading'),
+  createReading: (payload: { title?: string; level?: string; content: string }) =>
+    request<{ item: ReadingArticle }>('/api/reading', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  generateReading: () =>
+    request<{ item: ReadingArticle }>('/api/reading/generate', { method: 'POST' }),
+  deleteReading: (id: number) =>
+    request<{ deleted: boolean }>(`/api/reading/${id}`, { method: 'DELETE' }),
   getWordBankDetail: (word: string) =>
     request<{
       ok: boolean;

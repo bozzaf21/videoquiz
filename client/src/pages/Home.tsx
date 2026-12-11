@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FileText, Loader2, Play, Plus, Trash2, Upload } from 'lucide-react';
-import { api, type Video } from '../lib/api';
+import { CheckCircle2, FileText, Flame, Loader2, Play, Plus, Trash2, Upload } from 'lucide-react';
+import { api, type DailyQuestsResponse, type Video } from '../lib/api';
 
 export function Home() {
   const navigate = useNavigate();
@@ -13,6 +13,7 @@ export function Home() {
   const [showManualSub, setShowManualSub] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
+  const [quests, setQuests] = useState<DailyQuestsResponse | null>(null);
 
   const loadVideos = () => {
     api
@@ -24,6 +25,7 @@ export function Home() {
 
   useEffect(() => {
     loadVideos();
+    api.getDailyQuests().then(setQuests).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -80,6 +82,56 @@ export function Home() {
 
   return (
     <main className="max-w-6xl mx-auto px-4 py-8 md:py-12 space-y-10">
+      {quests && (
+        <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Flame className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold">{quests.streak} ngày liên tiếp</p>
+              <p className="text-xs text-neutral-500">Nhiệm vụ hôm nay để giữ chuỗi học</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1 lg:max-w-2xl">
+            {[
+              { label: 'Từ mới', to: '/vocab', ...quests.quests.newWords },
+              { label: 'Ôn tập SM-2', to: '/review', ...quests.quests.reviews },
+              { label: 'Nghe / Nhại', to: '#library', ...quests.quests.practice },
+            ].map((q) => {
+              const ok = q.done >= q.target;
+              const inner = (
+                <div
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs transition-colors ${
+                    ok
+                      ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                      : 'border-neutral-200 dark:border-neutral-800 hover:border-indigo-400 dark:hover:border-indigo-600'
+                  }`}
+                >
+                  <span className="font-medium flex items-center gap-1.5">
+                    {ok && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                    {q.label}
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums">
+                    {Math.min(q.done, q.target)}/{q.target}
+                  </span>
+                </div>
+              );
+              return q.to.startsWith('#') ? (
+                <a key={q.label} href={q.to}>
+                  {inner}
+                </a>
+              ) : (
+                <Link key={q.label} to={q.to}>
+                  {inner}
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <section className="max-w-2xl space-y-4">
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
           Luyện nghe, chép chính tả & nhại giọng
@@ -148,7 +200,7 @@ export function Home() {
         </form>
       </section>
 
-      <section className="space-y-4">
+      <section id="library" className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-500">
             Thư viện của bạn ({videos.length})

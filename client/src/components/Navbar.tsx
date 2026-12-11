@@ -61,6 +61,17 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
           </Link>
 
           <Link
+            to="/reading"
+            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+              pathname === '/reading'
+                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+            }`}
+          >
+            <span className="hidden sm:inline">Đọc hiểu</span>
+          </Link>
+
+          <Link
             to="/vocab"
             aria-label="Sổ từ vựng"
             className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${

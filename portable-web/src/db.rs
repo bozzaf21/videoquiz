@@ -118,6 +118,15 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
             UNIQUE(video_id, chunk_idx)
         );
+        CREATE TABLE IF NOT EXISTS reading_articles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            level TEXT NOT NULL DEFAULT 'B1',
+            content TEXT NOT NULL,
+            target_words TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
         "#,
     )?;
 
