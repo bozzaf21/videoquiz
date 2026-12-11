@@ -26,6 +26,14 @@ export function Home() {
     loadVideos();
   }, []);
 
+  useEffect(() => {
+    const hasZero = videos.some((v) => (v.segment_count ?? 0) === 0);
+    const hasPending = videos.some((v) => v.whisperStatus && v.whisperStatus.done < v.whisperStatus.total);
+    if (!hasZero && !hasPending) return;
+    const t = setInterval(loadVideos, hasZero ? 3000 : 10000);
+    return () => clearInterval(t);
+  }, [videos]);
+
   const handleImport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim() || importing) return;
@@ -37,7 +45,14 @@ export function Home() {
         title: title.trim() || undefined,
         subtitleText: subtitleText.trim() || undefined,
       });
-      navigate(`/watch/${res.video.id}`);
+      if ((res.segmentCount ?? 0) > 0) {
+        navigate(`/watch/${res.video.id}`);
+      } else {
+        setUrl('');
+        setTitle('');
+        setSubtitleText('');
+        loadVideos();
+      }
     } catch (err) {
       const e2 = err as Error & { needsManualSubtitle?: boolean };
       setError(e2.message);
@@ -169,7 +184,12 @@ export function Home() {
                 <Link
                   key={v.id}
                   to={`/watch/${v.id}`}
-                  className="group rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden hover:border-neutral-400 dark:hover:border-neutral-600 transition-colors flex flex-col"
+                  onClick={(e) => {
+                    if (total === 0) e.preventDefault();
+                  }}
+                  className={`group rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden transition-colors flex flex-col ${
+                    total === 0 ? 'opacity-80 cursor-wait' : 'hover:border-neutral-400 dark:hover:border-neutral-600'
+                  }`}
                 >
                   <div className="relative aspect-video bg-neutral-900 overflow-hidden">
                     <img
@@ -197,11 +217,18 @@ export function Home() {
                     <div>
                       <h3 className="font-semibold text-sm leading-snug line-clamp-2">{v.title}</h3>
                       <p className="text-xs text-neutral-500 mt-1">
-                        {v.channel} • {total} câu
-                        {v.whisperStatus && v.whisperStatus.done < v.whisperStatus.total && (
-                          <span className="text-indigo-500 font-medium">
-                            {' '}• Whisper {v.whisperStatus.done}/{v.whisperStatus.total}
-                          </span>
+                        {v.channel} •{' '}
+                        {total === 0 ? (
+                          <span className="text-indigo-500 font-medium">Đang bóc ~20 câu đầu...</span>
+                        ) : (
+                          <>
+                            {total} câu
+                            {v.whisperStatus && v.whisperStatus.done < v.whisperStatus.total && (
+                              <span className="text-indigo-500 font-medium">
+                                {' '}• Whisper {v.whisperStatus.done}/{v.whisperStatus.total}
+                              </span>
+                            )}
+                          </>
                         )}
                       </p>
                     </div>
