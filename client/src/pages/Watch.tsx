@@ -347,8 +347,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
           </div>
 
           {showBottomSub && activeSegment && mode !== 'dictation' && (
-            <div className="hidden lg:grid lg:grid-cols-[5rem_1fr_5rem] items-start gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-4 py-4">
-              <div />
+            <div className="hidden lg:block rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-4 py-4">
               <div className="space-y-1.5 text-center min-w-0">
                 <p className="text-lg xl:text-xl leading-relaxed font-medium">
                   <ClickableSubtitle
@@ -363,22 +362,6 @@ export function Watch({ onVocabChanged }: WatchProps) {
                       (translating ? 'Đang dịch...' : 'Không có bản dịch cho câu này.')}
                   </p>
                 )}
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={toggleTrans}
-                  aria-pressed={showTrans}
-                  title="Bật/tắt dịch phụ đề"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                    showTrans
-                      ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
-                      : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                  }`}
-                >
-                  <Languages className="w-3.5 h-3.5" />
-                  <span>Dịch</span>
-                </button>
               </div>
             </div>
           )}
