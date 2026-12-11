@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  BookOpen,
   CheckCircle2,
   Eye,
   Film,
@@ -9,11 +10,13 @@ import {
   RotateCcw,
   Sparkles,
   Volume2,
+  X,
 } from 'lucide-react';
-import { api, type SrsRating, type VocabItem } from '../lib/api';
+import { api, type DeepLookupEntry, type SrsRating, type VocabItem } from '../lib/api';
 import { evaluateDictationRating, type DictationGrade } from '../lib/grading';
 import { speakWord } from '../lib/audio';
 import { YouTubePlayer, type YouTubePlayerHandle } from '../components/YouTubePlayer';
+import { DeepWordCard, normalizeDeepEntry } from '../components/DeepWordCard';
 
 interface ReviewProps {
   onVocabChanged: () => void;
@@ -43,6 +46,11 @@ function maskWordInSentence(sentence: string, word: string): string {
 export function Review({ onVocabChanged }: ReviewProps) {
   const [items, setItems] = useState<VocabItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [detailEntry, setDetailEntry] = useState<DeepLookupEntry | null>(null);
+  const detailCacheRef = useRef<Record<string, DeepLookupEntry>>({});
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [dictInput, setDictInput] = useState('');
@@ -187,8 +195,40 @@ export function Review({ onVocabChanged }: ReviewProps) {
     setTimeout(() => dictInputRef.current?.focus(), 40);
   };
 
+  const openDetailModal = useCallback(async (word: string) => {
+    setDetailOpen(true);
+    const key = word.trim().toLowerCase();
+    const cached = detailCacheRef.current[key];
+    if (cached) {
+      setDetailEntry(cached);
+      setDetailError('');
+      setDetailLoading(false);
+      return;
+    }
+    setDetailLoading(true);
+    setDetailError('');
+    setDetailEntry(null);
+    try {
+      const res = await api.getWordBankDetail(key);
+      const norm = normalizeDeepEntry(res.result);
+      detailCacheRef.current[key] = norm;
+      setDetailEntry(norm);
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : 'Không tải được chi tiết từ.');
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (detailOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setDetailOpen(false);
+        }
+        return;
+      }
       if (!current || isDone) return;
       const target = e.target as HTMLElement | null;
       const isTyping = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
@@ -228,7 +268,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [current, isDone, flipped, hasVideoContext, grade, handleRate, playContextClip, speak]);
+  }, [detailOpen, current, isDone, flipped, hasVideoContext, grade, handleRate, playContextClip, speak]);
 
   if (loading) {
     return (
@@ -457,6 +497,14 @@ export function Review({ onVocabChanged }: ReviewProps) {
                   {current.part_of_speech}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => void openDetailModal(current.word)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Xem chi tiết</span>
+              </button>
               {dictChecked && (
                 <span
                   className={`ml-auto text-xs font-semibold px-2.5 py-0.5 rounded-full ${
@@ -577,6 +625,56 @@ export function Review({ onVocabChanged }: ReviewProps) {
       <p className="text-center text-xs text-neutral-400 font-mono">
         Phím tắt: Enter kiểm tra/xác nhận đề xuất • Space nghe lại • 1 Quên • 2 Khó • 3 Tốt • 4 Dễ
       </p>
+
+      {detailOpen && current && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          onClick={() => setDetailOpen(false)}
+        >
+          <div
+            className="relative w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-3xl shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setDetailOpen(false)}
+              aria-label="Đóng chi tiết"
+              className="sticky top-3 float-right mr-3 mt-3 z-10 p-2 rounded-full bg-neutral-900/80 text-white hover:bg-neutral-800 border border-white/15"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {detailLoading && (
+              <div className="rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 space-y-4 animate-pulse">
+                <div className="h-7 w-44 rounded-lg bg-neutral-200 dark:bg-neutral-800" />
+                <div className="h-4 w-72 rounded bg-neutral-200 dark:bg-neutral-800" />
+                <div className="grid sm:grid-cols-3 gap-3 pt-2">
+                  <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+                  <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+                  <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+                </div>
+              </div>
+            )}
+
+            {!detailLoading && detailError && (
+              <div className="rounded-3xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-neutral-900 p-6 space-y-3">
+                <p className="text-sm text-rose-600 dark:text-rose-400">{detailError}</p>
+                <button
+                  type="button"
+                  onClick={() => void openDetailModal(current.word)}
+                  className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
+                >
+                  Thử lại
+                </button>
+              </div>
+            )}
+
+            {!detailLoading && !detailError && detailEntry && (
+              <DeepWordCard entry={detailEntry} isSaved={true} savingCard={false} onAddToVocab={() => {}} />
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }
