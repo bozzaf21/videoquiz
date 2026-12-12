@@ -182,7 +182,8 @@ pub fn build_multipart_body(boundary: &str, audio_bytes: &[u8], filename: &str, 
     let mut push_field = |name: &str, value: &str| {
         body.extend_from_slice(format!("--{}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{}\r\n", boundary, name, value).as_bytes());
     };
-    push_field("model", "whisper-large-v3-turbo");
+    push_field("model", "whisper-large-v3");
+    push_field("temperature", "0");
     push_field("response_format", "verbose_json");
     push_field("timestamp_granularities[]", "segment");
     push_field("timestamp_granularities[]", "word");
@@ -567,7 +568,7 @@ mod tests {
     fn test_build_multipart_body_contains_model_and_bytes() {
         let body = build_multipart_body("B123", b"AUDIO", "c.m4a", "en");
         let s = String::from_utf8_lossy(&body);
-        assert!(s.contains("whisper-large-v3-turbo"));
+        assert!(s.contains("whisper-large-v3"));
         assert!(s.contains("verbose_json"));
         assert!(s.contains("word"));
         assert!(s.contains("AUDIO"));

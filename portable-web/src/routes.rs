@@ -825,23 +825,24 @@ async fn import_video(
         }
         preloaded_segments = Some(segs);
     } else if !use_whisper {
-        match fetch_youtube_transcript_with_mode(&state.http, &youtube_id, &lang, false).await {
+        match fetch_youtube_transcript_with_mode(&state.http, &youtube_id, &lang, true).await {
             Ok(segs) if !segs.is_empty() => {
                 preloaded_segments = Some(segs);
             }
             _ if is_groq_key(&user.api_key) => {
                 use_whisper = true;
             }
-            _ => {
-                match fetch_youtube_transcript_with_mode(&state.http, &youtube_id, &lang, true).await {
-                    Ok(segs) => preloaded_segments = Some(segs),
-                    Err(msg) => {
-                        return Err((
-                            StatusCode::UNPROCESSABLE_ENTITY,
-                            Json(json!({ "error": msg, "needsManualSubtitle": true })),
-                        ));
-                    }
-                }
+            Err(msg) => {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({ "error": msg, "needsManualSubtitle": true })),
+                ));
+            }
+            Ok(_) => {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({ "error": "Video không có phụ đề.", "needsManualSubtitle": true })),
+                ));
             }
         }
     }
