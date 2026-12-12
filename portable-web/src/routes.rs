@@ -752,7 +752,6 @@ struct ImportBody {
     title: Option<String>,
     subtitle_text: Option<String>,
     lang: Option<String>,
-    use_whisper: Option<bool>,
 }
 
 async fn import_video(
@@ -795,16 +794,8 @@ async fn import_video(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     };
 
-    let force_whisper = body.use_whisper.unwrap_or(false) && sub_text.trim().is_empty();
-    if force_whisper && !is_groq_key(&user.api_key) {
-        return Err(err(
-            StatusCode::BAD_REQUEST,
-            "Cần nhập Groq API Key (gsk_...) trong Cài đặt để bóc phụ đề bằng Whisper AI.",
-        ));
-    }
-
     if let Some((id, vid_json)) = &existing_video {
-        if sub_text.trim().is_empty() && !force_whisper {
+        if sub_text.trim().is_empty() {
             let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
             let _ = db.execute(
                 "INSERT OR IGNORE INTO user_videos (user_id, video_id) VALUES (?1, ?2)",
@@ -814,24 +805,15 @@ async fn import_video(
         }
     }
 
-    // Decide source: manual SRT/VTT -> manual YouTube captions (no ASR) -> Whisper AI (if Groq key) -> ASR fallback
-    let mut use_whisper = force_whisper;
-    let mut preloaded_segments: Option<Vec<crate::youtube::ParsedSegment>> = None;
-
-    if !sub_text.trim().is_empty() {
+    let segments = if !sub_text.trim().is_empty() {
         let segs = parse_subtitles(&sub_text);
         if segs.is_empty() {
             return Err(err(StatusCode::BAD_REQUEST, "Không đọc được câu nào từ nội dung SRT/VTT."));
         }
-        preloaded_segments = Some(segs);
-    } else if !use_whisper {
+        segs
+    } else {
         match fetch_youtube_transcript_with_mode(&state.http, &youtube_id, &lang, true).await {
-            Ok(segs) if !segs.is_empty() => {
-                preloaded_segments = Some(segs);
-            }
-            _ if is_groq_key(&user.api_key) => {
-                use_whisper = true;
-            }
+            Ok(segs) if !segs.is_empty() => segs,
             Err(msg) => {
                 return Err((
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -845,81 +827,7 @@ async fn import_video(
                 ));
             }
         }
-    }
-
-    if use_whisper {
-        let meta = fetch_youtube_metadata(&state.http, &youtube_id).await;
-        let final_title = body
-            .title
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty())
-            .unwrap_or(meta.title);
-
-        let vid_id = {
-            let mut db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
-            let tx = db.transaction().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            let vid_id = if let Some((id, _)) = existing_video {
-                tx.execute(
-                    "UPDATE videos SET title = ?1, channel = ?2, lang = ?3 WHERE id = ?4",
-                    params![final_title, meta.channel, lang, id],
-                )
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                tx.execute("DELETE FROM segments WHERE video_id = ?1", params![id])
-                    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                tx.execute("DELETE FROM whisper_jobs WHERE video_id = ?1", params![id])
-                    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                id
-            } else {
-                tx.execute(
-                    "INSERT INTO videos (youtube_id, title, channel, thumbnail_url, lang) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![youtube_id, final_title, meta.channel, meta.thumbnail_url, lang],
-                )
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                tx.last_insert_rowid()
-            };
-            tx.execute(
-                "INSERT OR IGNORE INTO user_videos (user_id, video_id) VALUES (?1, ?2)",
-                params![user.id, vid_id],
-            )
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            tx.execute(
-                "INSERT INTO whisper_jobs (video_id, user_id, youtube_id, lang, chunk_idx, offset_sec, chunk_path, status)
-                 VALUES (?1, ?2, ?3, ?4, -1, 0, '', 'preparing')",
-                params![vid_id, user.id, youtube_id, lang],
-            )
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            tx.commit().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            vid_id
-        };
-
-        crate::whisper::spawn_whisper_pipeline(state.clone(), vid_id, user.id, youtube_id, lang);
-
-        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
-        let video = db
-            .query_row(
-                "SELECT id, youtube_id, title, channel, thumbnail_url, lang, created_at FROM videos WHERE id = ?1",
-                params![vid_id],
-                |r| {
-                    Ok(json!({
-                        "id": r.get::<_, i64>(0)?,
-                        "youtube_id": r.get::<_, String>(1)?,
-                        "title": r.get::<_, String>(2)?,
-                        "channel": r.get::<_, String>(3)?,
-                        "thumbnail_url": r.get::<_, String>(4)?,
-                        "lang": r.get::<_, String>(5)?,
-                        "created_at": r.get::<_, String>(6)?,
-                    }))
-                },
-            )
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-        return Ok((
-            StatusCode::CREATED,
-            Json(json!({ "video": video })),
-        ));
-    }
-
-    let segments = preloaded_segments.unwrap_or_default();
+    };
 
     let meta = fetch_youtube_metadata(&state.http, &youtube_id).await;
     let final_title = body

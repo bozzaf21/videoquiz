@@ -28,14 +28,6 @@ export function Home() {
     api.getDailyQuests().then(setQuests).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    const hasZero = videos.some((v) => (v.segment_count ?? 0) === 0);
-    const hasPending = videos.some((v) => v.whisperStatus && v.whisperStatus.done < v.whisperStatus.total);
-    if (!hasZero && !hasPending) return;
-    const t = setInterval(loadVideos, hasZero ? 3000 : 10000);
-    return () => clearInterval(t);
-  }, [videos]);
-
   const handleImport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim() || importing) return;
@@ -47,14 +39,7 @@ export function Home() {
         title: title.trim() || undefined,
         subtitleText: subtitleText.trim() || undefined,
       });
-      if ((res.segmentCount ?? 0) > 0) {
-        navigate(`/watch/${res.video.id}`);
-      } else {
-        setUrl('');
-        setTitle('');
-        setSubtitleText('');
-        loadVideos();
-      }
+      navigate(`/watch/${res.video.id}`);
     } catch (err) {
       const e2 = err as Error & { needsManualSubtitle?: boolean };
       setError(e2.message);
