@@ -161,21 +161,17 @@ pub fn parse_timed_text_xml(xml: &str) -> Vec<ParsedSegment> {
     }
 
     if segments.is_empty() {
-        let p_re = Regex::new(r#"(?s)<p\b([^>]*\bt="(\d+)"[^>]*)>(.*?)</p>"#).unwrap();
-        let d_re = Regex::new(r#"\bd="(\d+)""#).unwrap();
+        let p_re = Regex::new(r#"(?s)<p\b[^>]*\bt="(\d+)"[^>]*>(.*?)</p>"#).unwrap();
         let s_re = Regex::new(r#"(?s)<s\b([^>]*)>(.*?)</s>"#).unwrap();
         let t_re = Regex::new(r#"\bt="(\d+)""#).unwrap();
         let sent_end_re = Regex::new(r#"[.!?]["']?$"#).unwrap();
         let ws_re = Regex::new(r"\s+").unwrap();
 
         let mut words: Vec<(u64, String)> = Vec::new();
-        let mut plain_lines: Vec<ParsedSegment> = Vec::new();
 
         for cap in p_re.captures_iter(xml) {
-            let attrs = &cap[1];
-            let Ok(p_start_ms) = cap[2].parse::<u64>() else { continue };
-            let p_dur_ms = d_re.captures(attrs).and_then(|c| c[1].parse::<u64>().ok()).unwrap_or(3000);
-            let inner = &cap[3];
+            let Ok(p_start_ms) = cap[1].parse::<u64>() else { continue };
+            let inner = &cap[2];
             let raw_line = clean_cue_text(inner);
             if raw_line.is_empty() || is_bracket_noise(&raw_line) {
                 continue;
@@ -192,15 +188,12 @@ pub fn parse_timed_text_xml(xml: &str) -> Vec<ParsedSegment> {
             }
 
             if !found_s {
-                plain_lines.push(ParsedSegment {
-                    start_sec: ((p_start_ms as f64 / 1000.0) * 100.0).round() / 100.0,
-                    end_sec: (((p_start_ms + p_dur_ms.max(800)) as f64 / 1000.0) * 100.0).round() / 100.0,
-                    text: raw_line,
-                });
+                words.push((p_start_ms, raw_line));
             }
         }
 
         if !words.is_empty() {
+            words.sort_by_key(|w| w.0);
             let mut buf: Vec<(u64, String)> = Vec::new();
             let flush = |buf: &mut Vec<(u64, String)>, next_start_ms: Option<u64>, out: &mut Vec<ParsedSegment>| {
                 if buf.is_empty() {
@@ -229,15 +222,13 @@ pub fn parse_timed_text_xml(xml: &str) -> Vec<ParsedSegment> {
                 let next_ms = words.get(i + 1).map(|w| w.0);
                 buf.push((w_ms, w_txt.clone()));
                 let ends_sentence = sent_end_re.is_match(&w_txt) && buf.len() >= 3;
-                let long_pause = next_ms.map(|ns| ns.saturating_sub(w_ms) >= 1200).unwrap_or(true);
-                let too_long = buf.len() >= 16;
+                let long_pause = next_ms.map(|ns| ns.saturating_sub(w_ms) >= 1800).unwrap_or(true);
+                let too_long = buf.len() >= 22;
                 if ends_sentence || long_pause || too_long {
                     flush(&mut buf, next_ms, &mut segments);
                 }
             }
             flush(&mut buf, None, &mut segments);
-        } else {
-            segments.extend(plain_lines);
         }
     }
 
@@ -413,5 +404,13 @@ mod tests {
         assert_eq!(segs.len(), 2);
         assert!(segs[0].end_sec <= segs[1].start_sec, "segments overlapped: {} > {}", segs[0].end_sec, segs[1].start_sec);
         assert!(segs.iter().all(|s| s.end_sec > s.start_sec && !s.text.is_empty()));
+    }
+
+    #[test]
+    fn test_srv3_keeps_plain_p_lines_with_s_words() {
+        let xml = r#"<timedtext><body><p t="1000" d="2000"><s>I</s><s t="200">work</s><s t="400">at</s><s t="600">SpaceX</s></p><p t="1800" d="500">SI.</p></body></timedtext>"#;
+        let segs = parse_timed_text_xml(xml);
+        assert_eq!(segs.len(), 1);
+        assert_eq!(segs[0].text, "I work at SpaceX SI.");
     }
 }
