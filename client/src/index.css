@@ -12,17 +12,77 @@
   }
 
   body {
-    background-image:
-      radial-gradient(60% 420px at 50% -80px, rgba(99, 102, 241, 0.10), transparent 70%),
-      radial-gradient(40% 300px at 85% 0%, rgba(139, 92, 246, 0.06), transparent 65%);
-    background-repeat: no-repeat;
+    position: relative;
   }
 
-  .dark body {
-    background-image:
-      radial-gradient(60% 460px at 50% -90px, rgba(99, 102, 241, 0.16), transparent 70%),
-      radial-gradient(42% 320px at 82% -20px, rgba(139, 92, 246, 0.10), transparent 65%);
-    background-repeat: no-repeat;
+  body::before {
+    content: '';
+    position: fixed;
+    inset: -20% -10% auto -10%;
+    height: 520px;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(50% 65% at 50% 0%, rgba(99, 102, 241, 0.14), transparent 72%),
+      radial-gradient(35% 55% at 82% 10%, rgba(139, 92, 246, 0.10), transparent 68%),
+      radial-gradient(30% 45% at 18% 15%, rgba(56, 189, 248, 0.06), transparent 68%);
+    animation: aurora-drift 16s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+
+  .dark body::before {
+    background:
+      radial-gradient(50% 65% at 50% 0%, rgba(99, 102, 241, 0.22), transparent 72%),
+      radial-gradient(35% 55% at 82% 10%, rgba(139, 92, 246, 0.15), transparent 68%),
+      radial-gradient(30% 45% at 18% 15%, rgba(56, 189, 248, 0.09), transparent 68%);
+  }
+}
+
+@keyframes aurora-drift {
+  0% {
+    transform: translate3d(-2%, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(2%, 14px, 0) scale(1.05);
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.page-enter {
+  animation: page-enter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stagger-item {
+  animation: page-enter 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.spring-pill {
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.28s ease,
+    box-shadow 0.28s ease;
+  will-change: transform, width;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  .page-enter,
+  .stagger-item {
+    animation: none !important;
+  }
+  .spring-pill {
+    transition: none !important;
   }
 }
 

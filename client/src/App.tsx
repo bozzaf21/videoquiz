@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -10,6 +10,36 @@ import { Reading } from './pages/Reading';
 import { Review } from './pages/Review';
 import { Lookup } from './pages/Lookup';
 import { api, type AuthUser } from './lib/api';
+
+function AnimatedRoutes({
+  onVocabChanged,
+  onOpenSettings,
+}: {
+  onVocabChanged: () => void;
+  onOpenSettings: () => void;
+}) {
+  const { pathname } = useLocation();
+  return (
+    <div key={pathname} className="page-enter">
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/watch/:id" element={<Watch onVocabChanged={onVocabChanged} />} />
+        <Route path="/vocab" element={<Vocab onVocabChanged={onVocabChanged} />} />
+        <Route path="/reading" element={<Reading onVocabChanged={onVocabChanged} />} />
+        <Route path="/review" element={<Review onVocabChanged={onVocabChanged} />} />
+        <Route
+          path="/lookup"
+          element={
+            <Lookup
+              onVocabChanged={onVocabChanged}
+              onOpenSettings={onOpenSettings}
+            />
+          }
+        />
+      </Routes>
+    </div>
+  );
+}
 
 export function App() {
   const [vocabCount, setVocabCount] = useState(0);
@@ -134,22 +164,10 @@ export function App() {
               }}
             />
           ) : (
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/watch/:id" element={<Watch onVocabChanged={refreshVocabCount} />} />
-              <Route path="/vocab" element={<Vocab onVocabChanged={refreshVocabCount} />} />
-              <Route path="/reading" element={<Reading onVocabChanged={refreshVocabCount} />} />
-              <Route path="/review" element={<Review onVocabChanged={refreshVocabCount} />} />
-              <Route
-                path="/lookup"
-                element={
-                  <Lookup
-                    onVocabChanged={refreshVocabCount}
-                    onOpenSettings={() => setSettingsOpen(true)}
-                  />
-                }
-              />
-            </Routes>
+            <AnimatedRoutes
+              onVocabChanged={refreshVocabCount}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
           )}
         </div>
         <AuthModal

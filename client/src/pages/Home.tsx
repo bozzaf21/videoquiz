@@ -228,7 +228,7 @@ export function Home() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {videos.map((v) => {
+            {videos.map((v, i) => {
               const total = v.segment_count ?? 0;
               const done = v.completed_count ?? 0;
               const pct = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -236,10 +236,11 @@ export function Home() {
                 <Link
                   key={v.id}
                   to={`/watch/${v.id}`}
+                  style={{ animationDelay: `${Math.min(i, 6) * 45}ms` }}
                   onClick={(e) => {
                     if (total === 0) e.preventDefault();
                   }}
-                  className={`group rounded-2xl border border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-neutral-900 overflow-hidden transition-all duration-200 flex flex-col ${
+                  className={`stagger-item group rounded-2xl border border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-neutral-900 overflow-hidden transition-all duration-200 flex flex-col active:scale-[0.985] ${
                     total === 0
                       ? 'opacity-80 cursor-wait'
                       : 'hover:-translate-y-1 hover:shadow-xl hover:shadow-black/10 dark:hover:shadow-black/40 hover:border-neutral-300 dark:hover:border-neutral-700'

@@ -87,13 +87,20 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           </p>
         </div>
 
-        <div className="inline-flex p-1 rounded-full border border-neutral-200/80 dark:border-neutral-800/80 bg-neutral-100/90 dark:bg-neutral-900/90 shadow-sm self-start">
+        <div className="relative inline-grid grid-cols-2 p-1 rounded-full border border-neutral-200/80 dark:border-neutral-800/80 bg-neutral-100/90 dark:bg-neutral-900/90 shadow-sm self-start">
+          <span
+            aria-hidden="true"
+            className="spring-pill absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-white dark:bg-neutral-800 shadow-sm ring-1 ring-black/5 dark:ring-white/10 pointer-events-none"
+            style={{
+              transform: tab === 'personal' ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
+            }}
+          />
           <button
             type="button"
             onClick={() => setTab('personal')}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 ${
+            className={`relative z-10 px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-200 ${
               tab === 'personal'
-                ? 'bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-sm'
+                ? 'text-neutral-950 dark:text-white'
                 : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
             }`}
           >
@@ -102,9 +109,9 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           <button
             type="button"
             onClick={() => setTab('bank')}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 ${
+            className={`relative z-10 px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-200 ${
               tab === 'bank'
-                ? 'bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-sm'
+                ? 'text-neutral-950 dark:text-white'
                 : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
             }`}
           >
@@ -114,9 +121,11 @@ export function Vocab({ onVocabChanged }: VocabProps) {
       </div>
 
       {tab === 'bank' ? (
-        <WordBankPanel onVocabChanged={onVocabChanged} />
+        <div key="bank" className="page-enter">
+          <WordBankPanel onVocabChanged={onVocabChanged} />
+        </div>
       ) : (
-        <>
+        <div key="personal" className="page-enter space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1.5">
               {(['all', 'new', 'learning', 'mastered'] as const).map((st) => (
@@ -244,7 +253,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           })}
         </div>
       )}
-        </>
+        </div>
       )}
     </main>
   );
