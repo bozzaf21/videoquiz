@@ -1,5 +1,17 @@
 import { Link, useLocation } from 'react-router-dom';
-import { BookMarked, Headphones, LogIn, LogOut, Moon, Search, Settings, Sparkles, Sun } from 'lucide-react';
+import {
+  BookMarked,
+  BookOpenText,
+  Headphones,
+  Library,
+  LogIn,
+  LogOut,
+  Moon,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AuthUser } from '../lib/api';
 
@@ -11,6 +23,14 @@ interface NavbarProps {
   onLogout?: () => void;
   onOpenSettings?: () => void;
 }
+
+const NAV_ITEMS = [
+  { to: '/', label: 'Thư viện', mobileLabel: 'Thư viện', icon: Library },
+  { to: '/lookup', label: 'Tra cứu', mobileLabel: 'Tra cứu', icon: Search },
+  { to: '/reading', label: 'Đọc hiểu', mobileLabel: 'Đọc hiểu', icon: BookOpenText },
+  { to: '/vocab', label: 'Sổ từ vựng', mobileLabel: 'Sổ từ', icon: BookMarked },
+  { to: '/review', label: 'Ôn tập', mobileLabel: 'Ôn tập', icon: Sparkles },
+] as const;
 
 export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, onOpenSettings }: NavbarProps) {
   const { pathname } = useLocation();
@@ -25,139 +45,160 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
     localStorage.setItem('echoline_theme', dark ? 'dark' : 'light');
   }, [dark]);
 
+  const userInitial = user?.username?.trim().charAt(0).toUpperCase() || '?';
+
   return (
-    <header className="sticky top-0 z-30 border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white/80 dark:bg-neutral-950/80 backdrop-blur-md">
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-3">
-        <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
-          <span className="w-8 h-8 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center transition-transform group-hover:scale-105">
-            <Headphones className="w-4 h-4" />
-          </span>
-          <span className="hidden sm:inline font-semibold tracking-tight text-base">EchoLine</span>
-        </Link>
-
-        <nav className="flex items-center gap-1 sm:gap-1.5">
-          <Link
-            to="/"
-            className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors ${
-              pathname === '/'
-                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-            }`}
-          >
-            Thư viện
+    <>
+      <header className="sticky top-0 z-30 border-b border-neutral-200/70 dark:border-neutral-800/70 bg-white/75 dark:bg-neutral-950/75 backdrop-blur-xl">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-3">
+          <Link to="/" className="flex items-center gap-2.5 group shrink-0">
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shadow-sm shadow-indigo-500/25 transition-transform duration-200 group-hover:scale-105">
+              <Headphones className="w-4 h-4" />
+            </span>
+            <span className="font-bold tracking-tight text-base text-neutral-900 dark:text-white">
+              EchoLine
+            </span>
           </Link>
 
-          <Link
-            to="/lookup"
-            aria-label="Tra cứu"
-            className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${
-              pathname === '/lookup'
-                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-            }`}
+          <nav
+            aria-label="Điều hướng chính"
+            className="hidden md:flex items-center gap-0.5 p-1 rounded-full bg-neutral-100/90 dark:bg-neutral-900/90 border border-neutral-200/80 dark:border-neutral-800/80 shadow-sm"
           >
-            <Search className="w-4 h-4" />
-            <span className="hidden sm:inline">Tra cứu</span>
-          </Link>
+            {NAV_ITEMS.map(({ to, label, icon: Icon }) => {
+              const active = pathname === to;
+              const isReview = to === '/review';
+              const isVocab = to === '/vocab';
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  className={`px-3.5 py-1.5 rounded-full text-sm font-medium whitespace-nowrap flex items-center gap-1.5 transition-all duration-150 ${
+                    active
+                      ? isReview
+                        ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/30'
+                        : 'bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-sm'
+                      : isReview
+                        ? 'text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60'
+                        : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-neutral-800/60'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{label}</span>
+                  {isVocab && typeof vocabCount === 'number' && vocabCount > 0 && (
+                    <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-neutral-200/80 dark:bg-neutral-700/80 text-neutral-700 dark:text-neutral-200 tabular-nums font-semibold leading-none">
+                      {vocabCount}
+                    </span>
+                  )}
+                  {isReview && typeof reviewCount === 'number' && reviewCount > 0 && (
+                    <span
+                      className={`relative text-[11px] px-1.5 py-0.5 rounded-full tabular-nums font-semibold leading-none flex items-center gap-1 ${
+                        active ? 'bg-indigo-800 text-white' : 'bg-indigo-600 text-white'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-white/90 animate-pulse" />
+                      {reviewCount}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
 
-          <Link
-            to="/reading"
-            className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
-              pathname === '/reading'
-                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-            }`}
-          >
-            <span className="hidden sm:inline">Đọc hiểu</span>
-          </Link>
-
-          <Link
-            to="/vocab"
-            aria-label="Sổ từ vựng"
-            className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${
-              pathname === '/vocab'
-                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-            }`}
-          >
-            <BookMarked className="w-4 h-4" />
-            <span className="hidden sm:inline">Sổ từ vựng</span>
-            {typeof vocabCount === 'number' && vocabCount > 0 && (
-              <span className="text-[11px] sm:text-xs px-1.5 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 tabular-nums">
-                {vocabCount}
-              </span>
-            )}
-          </Link>
-
-          <Link
-            to="/review"
-            aria-label="Ôn tập ngay"
-            className={`px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${
-              pathname === '/review'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70'
-            }`}
-          >
-            <Sparkles className="w-4 h-4" />
-            <span className="hidden sm:inline">Ôn tập ngay</span>
-            {typeof reviewCount === 'number' && reviewCount > 0 && (
-              <span
-                className={`text-[11px] sm:text-xs px-1.5 py-0.5 rounded-full tabular-nums font-semibold ${
-                  pathname === '/review'
-                    ? 'bg-indigo-800 text-white'
-                    : 'bg-indigo-600 text-white'
-                }`}
-              >
-                {reviewCount}
-              </span>
-            )}
-          </Link>
-
-          {user ? (
-            <button
-              type="button"
-              onClick={onLogout}
-              title={`Đang đăng nhập: ${user.username} (Bấm để đăng xuất)`}
-              className="ml-1 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5"
-            >
-              <span className="max-w-[90px] truncate hidden md:inline">{user.username}</span>
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            onOpenAuth && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {user ? (
               <button
                 type="button"
-                onClick={onOpenAuth}
-                className="ml-1 px-3 py-1.5 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90"
+                onClick={onLogout}
+                title={`Đang đăng nhập: ${user.username} (Bấm để đăng xuất)`}
+                className="pl-1.5 pr-2.5 py-1 rounded-full border border-neutral-200 dark:border-neutral-800 bg-white/70 dark:bg-neutral-900/70 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 transition-colors"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Đăng nhập</span>
+                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                  {userInitial}
+                </span>
+                <span className="max-w-[90px] truncate hidden sm:inline">{user.username}</span>
+                <LogOut className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
               </button>
-            )
-          )}
+            ) : (
+              onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="px-3.5 py-1.5 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Đăng nhập</span>
+                </button>
+              )
+            )}
 
-          {onOpenSettings && (
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                aria-label="Cài đặt"
+                title="Cài đặt API Key"
+                className="p-2 rounded-full text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-white transition-colors"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onOpenSettings}
-              aria-label="Cài đặt"
-              title="Cài đặt Gemini API Key"
-              className="p-2 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              onClick={() => setDark((d) => !d)}
+              aria-label={dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+              className="p-2 rounded-full text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-white transition-colors"
             >
-              <Settings className="w-4 h-4" />
+              {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
-          )}
+          </div>
+        </div>
+      </header>
 
-          <button
-            type="button"
-            onClick={() => setDark((d) => !d)}
-            aria-label={dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-            className="ml-0.5 p-2 rounded-lg text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-          >
-            {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-        </nav>
-      </div>
-    </header>
+      <nav
+        aria-label="Điều hướng di động"
+        className="md:hidden fixed bottom-3 left-3 right-3 z-40 rounded-2xl border border-neutral-200/80 dark:border-neutral-800/80 bg-white/90 dark:bg-neutral-900/90 backdrop-blur-xl shadow-2xl shadow-black/15 dark:shadow-black/50 px-1.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="grid grid-cols-5 gap-1">
+          {NAV_ITEMS.map(({ to, mobileLabel, icon: Icon }) => {
+            const active = pathname === to;
+            const isReview = to === '/review';
+            const isVocab = to === '/vocab';
+            return (
+              <Link
+                key={to}
+                to={to}
+                className={`relative min-h-[52px] rounded-xl flex flex-col items-center justify-center gap-1 px-1 transition-all duration-150 ${
+                  active
+                    ? isReview
+                      ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/30'
+                      : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 shadow-sm'
+                    : isReview
+                      ? 'text-indigo-700 dark:text-indigo-300'
+                      : 'text-neutral-600 dark:text-neutral-400'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="text-[11px] font-medium leading-none truncate max-w-full">
+                  {mobileLabel}
+                </span>
+                {isReview && typeof reviewCount === 'number' && reviewCount > 0 && (
+                  <span
+                    className={`absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold tabular-nums flex items-center justify-center leading-none ${
+                      active ? 'bg-indigo-800 text-white' : 'bg-indigo-600 text-white'
+                    }`}
+                  >
+                    {reviewCount > 99 ? '99+' : reviewCount}
+                  </span>
+                )}
+                {isVocab && typeof vocabCount === 'number' && vocabCount > 0 && !active && (
+                  <span className="absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                )}
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </>
   );
 }

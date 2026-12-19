@@ -87,13 +87,13 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           </p>
         </div>
 
-        <div className="inline-flex p-1 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-neutral-900 self-start">
+        <div className="inline-flex p-1 rounded-full border border-neutral-200/80 dark:border-neutral-800/80 bg-neutral-100/90 dark:bg-neutral-900/90 shadow-sm self-start">
           <button
             type="button"
             onClick={() => setTab('personal')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 ${
               tab === 'personal'
-                ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
+                ? 'bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-sm'
                 : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
             }`}
           >
@@ -102,9 +102,9 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           <button
             type="button"
             onClick={() => setTab('bank')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 ${
               tab === 'bank'
-                ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
+                ? 'bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-sm'
                 : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
             }`}
           >
@@ -163,7 +163,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
             return (
               <div
                 key={item.id}
-                className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 flex flex-col justify-between gap-3"
+                className="rounded-2xl border border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-neutral-900 p-4 flex flex-col justify-between gap-3 hover:border-neutral-300 dark:hover:border-neutral-700 hover:shadow-md hover:shadow-black/5 dark:hover:shadow-black/30 transition-all duration-150"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">

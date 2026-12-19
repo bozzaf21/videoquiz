@@ -83,7 +83,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Đọc hiểu</h1>
-          <p className="text-sm text-neutral-500 mt-0.5">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
             Tạo bài đọc từ các từ bạn đang ôn hoặc dán bài đọc riêng; bấm vào từ bất kỳ để tra &amp; lưu.
           </p>
         </div>

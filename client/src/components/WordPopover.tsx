@@ -115,7 +115,7 @@ export function WordPopover({
     <div
       role="dialog"
       aria-label={`Tra từ ${word}`}
-      className="fixed bottom-0 left-0 right-0 sm:bottom-4 sm:right-4 sm:left-auto sm:w-96 z-40 rounded-t-3xl sm:rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] animate-in fade-in"
+      className="fixed bottom-0 left-0 right-0 sm:bottom-4 sm:right-4 sm:left-auto sm:w-96 z-50 rounded-t-3xl sm:rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] animate-in fade-in"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

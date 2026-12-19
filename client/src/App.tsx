@@ -122,7 +122,7 @@ export function App() {
             {updateError && <span className="text-red-200">{updateError}</span>}
           </div>
         )}
-        <div className="flex-1">
+        <div className="flex-1 pb-24 md:pb-8">
           {!authChecked ? null : !user ? (
             <AuthModal
               open={true}
