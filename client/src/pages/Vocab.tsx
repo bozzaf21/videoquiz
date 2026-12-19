@@ -80,7 +80,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Sổ từ vựng</h1>
-          <p className="text-sm text-neutral-500 mt-0.5">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
             {tab === 'personal'
               ? 'Các từ bạn đã lưu để ôn tập Spaced Repetition.'
               : 'Kho 5.000 từ Oxford 3000 & 5000 phân theo cấp độ CEFR.'}
@@ -94,7 +94,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               tab === 'personal'
                 ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
-                : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+                : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
             }`}
           >
             Từ video &amp; đã lưu
@@ -105,7 +105,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               tab === 'bank'
                 ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm'
-                : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+                : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
             }`}
           >
             Kho từ vựng
@@ -148,11 +148,11 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           </div>
 
       {loading ? (
-        <p className="text-sm text-neutral-500 py-8">Đang tải sổ từ...</p>
+        <p className="text-sm text-neutral-500 dark:text-neutral-400 py-8">Đang tải sổ từ...</p>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center space-y-2">
           <BookOpen className="w-8 h-8 mx-auto text-neutral-300 dark:text-neutral-700" />
-          <p className="text-sm text-neutral-500">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">
             Chưa có từ nào. Mở một video và bấm vào từ bất kỳ trên phụ đề để lưu.
           </p>
         </div>
@@ -176,7 +176,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                         type="button"
                         onClick={() => speak(item)}
                         aria-label={`Nghe phát âm ${item.word}`}
-                        className="p-1 rounded-lg text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                        className="p-1 rounded-lg text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800"
                       >
                         <Volume2 className="w-3.5 h-3.5" />
                       </button>
@@ -208,15 +208,15 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                     </p>
                   )}
                   {item.meaning && (
-                    <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed text-pretty">
                       {item.meaning}
                     </p>
                   )}
                 </div>
 
-                <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs text-neutral-500 space-y-1.5">
+                <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400 space-y-1.5">
                   {item.example_sentence && (
-                    <p className="italic line-clamp-2">“{item.example_sentence}”</p>
+                    <p className="italic line-clamp-2 text-pretty">“{item.example_sentence}”</p>
                   )}
                   <div className="flex items-center gap-1.5 text-[11px] text-neutral-400">
                     <Clock className="w-3 h-3 shrink-0" />

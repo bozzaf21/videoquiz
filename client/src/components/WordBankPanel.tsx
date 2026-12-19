@@ -350,7 +350,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                   <Layers className="w-4 h-4 text-indigo-500" />
                   {t.label}
                 </span>
-                <span className="text-xs font-mono text-neutral-500 tabular-nums">
+                <span className="text-xs font-mono text-neutral-500 dark:text-neutral-400 tabular-nums">
                   {tDone} / {tTotal} từ
                 </span>
               </div>
@@ -414,7 +414,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
               className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
-          <label className="inline-flex items-center gap-1.5 text-xs text-neutral-500 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl px-2.5 py-1.5 shrink-0">
+          <label className="inline-flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl px-2.5 py-1.5 shrink-0">
             <span>Mục tiêu:</span>
             <select
               value={daily.limit}
@@ -450,19 +450,19 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
 
       {/* Word grid (shown when searching or after clicking a status filter) */}
       {!search.trim() && !showList ? (
-        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500">
+        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
           Nhập từ vào ô tìm kiếm, chọn trạng thái (<span className="font-medium">Tất cả / Chưa học / Đang học / Đã thuộc</span>) để xem danh sách, hoặc bấm{' '}
           <span className="font-semibold text-neutral-700 dark:text-neutral-300">Học từ mới</span> ở trên.
         </div>
       ) : loading ? (
-        <p className="text-sm text-neutral-500 py-8">Đang tải danh sách từ...</p>
+        <p className="text-sm text-neutral-500 dark:text-neutral-400 py-8">Đang tải danh sách từ...</p>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500">
+        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
           Không tìm thấy từ nào phù hợp bộ lọc.
         </div>
       ) : (
         <>
-          <p className="text-xs text-neutral-500">Hiển thị {items.length} / {total} từ</p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">Hiển thị {items.length} / {total} từ</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {items.map((w) => {
               const b = BADGE_CLS[w.status] ?? BADGE_CLS.unlearned;

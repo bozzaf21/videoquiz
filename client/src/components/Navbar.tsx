@@ -104,8 +104,8 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
               <span
                 className={`text-[11px] sm:text-xs px-1.5 py-0.5 rounded-full tabular-nums font-semibold ${
                   pathname === '/review'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-indigo-600 text-white dark:bg-indigo-500'
+                    ? 'bg-indigo-800 text-white'
+                    : 'bg-indigo-600 text-white'
                 }`}
               >
                 {reviewCount}

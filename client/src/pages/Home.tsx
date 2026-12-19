@@ -75,7 +75,7 @@ export function Home() {
             </div>
             <div>
               <p className="text-sm font-bold">{quests.streak} ngày liên tiếp</p>
-              <p className="text-xs text-neutral-500">Nhiệm vụ hôm nay để giữ chuỗi học</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">Nhiệm vụ hôm nay để giữ chuỗi học</p>
             </div>
           </div>
 
@@ -148,7 +148,7 @@ export function Home() {
             <button
               type="button"
               onClick={() => setShowManualSub((v) => !v)}
-              className="text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200 flex items-center gap-1 transition-colors"
+              className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200 flex items-center gap-1 transition-colors"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>{showManualSub ? 'Ẩn nhập phụ đề thủ công' : 'Hoặc dán / tải file .srt, .vtt'}</span>
@@ -187,7 +187,7 @@ export function Home() {
 
       <section id="library" className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-500">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
             Thư viện của bạn ({videos.length})
           </h2>
         </div>
@@ -208,7 +208,7 @@ export function Home() {
             ))}
           </div>
         ) : videos.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center text-sm text-neutral-500">
+          <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center text-sm text-neutral-500 dark:text-neutral-400">
             Chưa có video nào. Hãy dán một link YouTube ở phía trên để bắt đầu.
           </div>
         ) : (
@@ -252,8 +252,8 @@ export function Home() {
 
                   <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                     <div>
-                      <h3 className="font-semibold text-sm leading-snug line-clamp-2">{v.title}</h3>
-                      <p className="text-xs text-neutral-500 mt-1">
+                      <h3 className="font-semibold text-sm leading-snug line-clamp-2 text-balance">{v.title}</h3>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
                         {v.channel} •{' '}
                         {total === 0 ? (
                           <span className="text-indigo-500 font-medium">Đang bóc ~20 câu đầu...</span>
@@ -271,7 +271,7 @@ export function Home() {
                     </div>
 
                     <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] text-neutral-500 tabular-nums">
+                      <div className="flex justify-between text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
                         <span>Tiến độ</span>
                         <span>{done}/{total} ({pct}%)</span>
                       </div>

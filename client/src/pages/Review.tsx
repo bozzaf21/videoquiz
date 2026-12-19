@@ -272,7 +272,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
   if (loading) {
     return (
-      <main className="max-w-2xl mx-auto px-4 py-16 text-center text-sm text-neutral-500">
+      <main className="max-w-2xl mx-auto px-4 py-16 text-center text-sm text-neutral-500 dark:text-neutral-400">
         Đang chuẩn bị phiên ôn tập...
       </main>
     );
@@ -285,7 +285,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
           <Sparkles className="w-6 h-6" />
         </div>
         <h1 className="text-xl font-bold tracking-tight">Hôm nay chưa có từ nào cần ôn</h1>
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-neutral-500 dark:text-neutral-400">
           Hãy xem video và bấm lưu thêm từ vựng mới trên phụ đề, hoặc quay lại sau khi đến lịch ôn tập.
         </p>
         <div className="pt-2 flex justify-center gap-2">
@@ -317,7 +317,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
         </div>
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight">Hoàn thành phiên ôn tập!</h1>
-          <p className="text-sm text-neutral-500">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">
             Bạn vừa ôn xong {results.length} từ theo lịch Spaced Repetition.
           </p>
         </div>
@@ -325,17 +325,17 @@ export function Review({ onVocabChanged }: ReviewProps) {
         <div className="grid grid-cols-3 gap-3 text-center">
           <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4">
             <div className="text-2xl font-bold tabular-nums">{results.length}</div>
-            <div className="text-xs text-neutral-500 mt-0.5">Tổng thẻ</div>
+            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Tổng thẻ</div>
           </div>
           <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4">
             <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
               {goodCount}
             </div>
-            <div className="text-xs text-neutral-500 mt-0.5">Nhớ tốt</div>
+            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Nhớ tốt</div>
           </div>
           <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4">
             <div className="text-2xl font-bold text-rose-500 tabular-nums">{againCount}</div>
-            <div className="text-xs text-neutral-500 mt-0.5">Cần ôn lại</div>
+            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Cần ôn lại</div>
           </div>
         </div>
 
@@ -366,7 +366,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
     <main className="max-w-2xl mx-auto px-4 py-8 space-y-6">
       {/* Segmented progress bar */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-neutral-500">
+        <div className="flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
           <span className="font-medium">
             Thẻ {idx + 1} / {items.length} •{' '}
             <span className="text-indigo-600 dark:text-indigo-400">Nghe & Gõ từ</span>
@@ -422,11 +422,11 @@ export function Review({ onVocabChanged }: ReviewProps) {
           </div>
 
           {clozeSentence ? (
-            <p className="text-lg md:text-xl leading-relaxed font-medium text-neutral-800 dark:text-neutral-200">
+            <p className="text-lg md:text-xl leading-relaxed font-medium text-neutral-800 dark:text-neutral-200 text-pretty">
               “{clozeSentence}”
             </p>
           ) : (
-            <p className="text-sm text-neutral-500">
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
               {current.vi_meaning
                 ? `Nghĩa: ${current.vi_meaning}`
                 : 'Nhớ lại và gõ từ tiếng Anh (bấm Nghe phát âm nếu cần gợi ý).'}
@@ -475,7 +475,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
               <button
                 type="button"
                 onClick={() => handleCheckDictation(true)}
-                className="text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200 flex items-center gap-1 transition-colors"
+                className="text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200 flex items-center gap-1 transition-colors"
               >
                 <Eye className="w-3.5 h-3.5" />
                 <span>Không nhớ, hiện đáp án</span>
@@ -532,7 +532,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
             {current.example_sentence && (
               <div className="space-y-1">
-                <p className="text-sm italic text-neutral-500">“{current.example_sentence}”</p>
+                <p className="text-sm italic text-neutral-500 dark:text-neutral-400 text-pretty">“{current.example_sentence}”</p>
                 {sentenceTrans && (
                   <p className="text-xs text-indigo-600 dark:text-indigo-300">{sentenceTrans}</p>
                 )}

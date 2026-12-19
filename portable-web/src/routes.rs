@@ -50,6 +50,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/lookup/translate", get(translate_sentence))
         .route("/api/lookup/deep", post(deep_lookup))
         .route("/api/lookup/deep/recent", get(deep_lookup_recent))
+        .route("/api/lookup/context-explain", post(context_explain))
         .route("/api/vocab/review", get(review_vocab))
         .route("/api/vocab/from-bank", post(add_vocab_from_bank))
         .route("/api/vocab", get(list_vocab).post(save_vocab))
@@ -403,7 +404,7 @@ async fn auth_register(
     Ok((
         StatusCode::CREATED,
         [(header::SET_COOKIE, cookie)],
-        Json(json!({ "user": { "id": user_id, "username": username, "hasGeminiKey": false } })),
+        Json(json!({ "token": token, "user": { "id": user_id, "username": username, "hasGeminiKey": false } })),
     )
         .into_response())
 }
@@ -446,7 +447,7 @@ async fn auth_login(
     Ok((
         StatusCode::OK,
         [(header::SET_COOKIE, cookie)],
-        Json(json!({ "user": { "id": user_id, "username": username, "hasGeminiKey": has_key } })),
+        Json(json!({ "token": token, "user": { "id": user_id, "username": username, "hasGeminiKey": has_key } })),
     )
         .into_response())
 }
@@ -940,21 +941,23 @@ struct LookupResult {
     sentence_translation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     phrase_in_sentence: Option<String>,
+    #[serde(default)]
+    synonyms: Vec<String>,
 }
 
-async fn fetch_dict(http: &reqwest::Client, word: &str) -> (String, String, String, Vec<DefinitionItem>) {
+async fn fetch_dict(http: &reqwest::Client, word: &str) -> (String, String, String, Vec<DefinitionItem>, Vec<String>) {
     let url = format!("https://api.dictionaryapi.dev/api/v2/entries/en/{}", urlencoding::encode(word));
     let Ok(res) = http.get(url).timeout(Duration::from_secs(2)).send().await else {
-        return (String::new(), String::new(), String::new(), vec![]);
+        return (String::new(), String::new(), String::new(), vec![], vec![]);
     };
     if !res.status().is_success() {
-        return (String::new(), String::new(), String::new(), vec![]);
+        return (String::new(), String::new(), String::new(), vec![], vec![]);
     }
     let Ok(entries) = res.json::<Vec<Value>>().await else {
-        return (String::new(), String::new(), String::new(), vec![]);
+        return (String::new(), String::new(), String::new(), vec![], vec![]);
     };
     let Some(first) = entries.first() else {
-        return (String::new(), String::new(), String::new(), vec![]);
+        return (String::new(), String::new(), String::new(), vec![], vec![]);
     };
     let phonetic = first
         .get("phonetic")
@@ -978,11 +981,24 @@ async fn fetch_dict(http: &reqwest::Client, word: &str) -> (String, String, Stri
 
     let mut part_of_speech = String::new();
     let mut definitions = Vec::new();
+    let mut synonyms: Vec<String> = Vec::new();
     if let Some(meanings) = first.get("meanings").and_then(|v| v.as_array()) {
         for m in meanings {
             let pos = m.get("partOfSpeech").and_then(|v| v.as_str()).unwrap_or("");
             if part_of_speech.is_empty() && !pos.is_empty() {
                 part_of_speech = pos.to_string();
+            }
+            if let Some(syns) = m.get("synonyms").and_then(|v| v.as_array()) {
+                for s in syns {
+                    if synonyms.len() >= 5 {
+                        break;
+                    }
+                    if let Some(st) = s.as_str().map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(word)) {
+                        if !synonyms.iter().any(|x| x.eq_ignore_ascii_case(st)) {
+                            synonyms.push(st.to_string());
+                        }
+                    }
+                }
             }
             if let Some(defs) = m.get("definitions").and_then(|v| v.as_array()) {
                 for d in defs.iter().take(2) {
@@ -995,18 +1011,20 @@ async fn fetch_dict(http: &reqwest::Client, word: &str) -> (String, String, Stri
                     }
                 }
             }
-            if definitions.len() >= 3 {
+            if definitions.len() >= 3 && synonyms.len() >= 5 {
                 break;
             }
         }
     }
-    (phonetic, audio_url, part_of_speech, definitions)
+    (phonetic, audio_url, part_of_speech, definitions, synonyms)
 }
 
-async fn translate_google(http: &reqwest::Client, text: &str) -> String {
+async fn translate_google_lang(http: &reqwest::Client, text: &str, sl: &str, tl: &str) -> String {
     let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     let url = format!(
-        "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&q={}",
+        "https://translate.googleapis.com/translate_a/single?client=gtx&sl={}&tl={}&dt=t&q={}",
+        urlencoding::encode(sl),
+        urlencoding::encode(tl),
         urlencoding::encode(text)
     );
     if let Ok(res) = http.get(url).header("User-Agent", ua).timeout(Duration::from_secs(3)).send().await {
@@ -1032,10 +1050,11 @@ async fn translate_google(http: &reqwest::Client, text: &str) -> String {
         }
     }
 
-    // Fallback to MyMemory free translation API if Google Translate blocks or times out
     let mm_url = format!(
-        "https://api.mymemory.translated.net/get?q={}&langpair=en|vi",
-        urlencoding::encode(text)
+        "https://api.mymemory.translated.net/get?q={}&langpair={}|{}",
+        urlencoding::encode(text),
+        urlencoding::encode(sl),
+        urlencoding::encode(tl)
     );
     if let Ok(res) = http.get(mm_url).header("User-Agent", ua).timeout(Duration::from_secs(4)).send().await {
         if res.status().is_success() {
@@ -1051,6 +1070,10 @@ async fn translate_google(http: &reqwest::Client, text: &str) -> String {
     }
 
     String::new()
+}
+
+async fn translate_google(http: &reqwest::Client, text: &str) -> String {
+    translate_google_lang(http, text, "en", "vi").await
 }
 
 fn gemini_generate_urls(api_key: &str, model: &str) -> Vec<String> {
@@ -1099,12 +1122,12 @@ async fn lookup_gemini(http: &reqwest::Client, api_key: &str, word: &str, senten
     }
     let prompt = if !sentence.is_empty() {
         format!(
-            "You are an English-Vietnamese dictionary for Vietnamese learners of English.\nTarget word: \"{}\"\nContext sentence: \"{}\"\nRules:\n- Use simple, clear, everyday Vietnamese that is easy to understand and easy to learn.\n- Stay faithful and close to the original meaning and structure so learners can map English to Vietnamese easily.\n- Translate idioms/slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing.\n\nReturn JSON only:\n- \"phonetic\": IPA transcription of \"{}\"\n- \"partOfSpeech\": part of speech in this context\n- \"viMeaning\": short, clear, direct Vietnamese meaning (1-4 words) of \"{}\" in this exact context\n- \"definitionEn\": one short, simple English definition matching this context\n- \"sentenceTranslation\": clear, faithful, easy-to-understand Vietnamese translation of the full context sentence\n- \"phraseInSentence\": if \"{}\" is part of a natural 2-4 word collocation, compound noun, phrasal verb, or idiom in this sentence (e.g. \"software engineer\", \"show of hands\", \"turn into\"), return that exact phrase; otherwise \"\"",
+            "You are an English-Vietnamese dictionary for Vietnamese learners of English.\nTarget word: \"{}\"\nContext sentence: \"{}\"\nRules:\n- Use simple, clear, everyday Vietnamese that is easy to understand and easy to learn.\n- Stay faithful and close to the original meaning and structure so learners can map English to Vietnamese easily.\n- Translate idioms/slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing.\n\nReturn JSON only:\n- \"phonetic\": IPA transcription of \"{}\"\n- \"partOfSpeech\": part of speech in this context\n- \"viMeaning\": short, clear, direct Vietnamese meaning (1-4 words) of \"{}\" in this exact context\n- \"definitionEn\": one short, simple English definition matching this context\n- \"sentenceTranslation\": clear, faithful, easy-to-understand Vietnamese translation of the full context sentence\n- \"synonyms\": array of up to 5 natural English synonyms or short paraphrase expressions matching this context\n- \"phraseInSentence\": if \"{}\" is part of a natural 2-4 word collocation, compound noun, phrasal verb, or idiom in this sentence (e.g. \"software engineer\", \"show of hands\", \"turn into\"), return that exact phrase; otherwise \"\"",
             word, sentence, word, word, word
         )
     } else {
         format!(
-            "You are an English-Vietnamese dictionary for Vietnamese learners.\nTarget word: \"{}\"\nReturn JSON only with fields: \"phonetic\", \"partOfSpeech\", \"viMeaning\" (short, clear, everyday Vietnamese meaning), \"definitionEn\" (short, simple English definition).",
+            "You are an English-Vietnamese dictionary for Vietnamese learners.\nTarget word: \"{}\"\nReturn JSON only with fields: \"phonetic\", \"partOfSpeech\", \"viMeaning\" (short, clear, everyday Vietnamese meaning), \"definitionEn\" (short, simple English definition), \"synonyms\" (array of up to 5 natural English synonyms or short phrases).",
             word
         )
     };
@@ -1637,6 +1660,75 @@ async fn lookup_word(
     let user = require_user(&state, &headers)?;
     let raw_word = q.get("word").map(String::as_str).unwrap_or("");
     let sentence = q.get("sentence").map(|s| s.trim()).unwrap_or("");
+    let sl = q.get("sl").map(|s| s.trim().to_lowercase()).filter(|s| s == "vi" || s == "en").unwrap_or_else(|| "en".to_string());
+    let tl = q.get("tl").map(|s| s.trim().to_lowercase()).filter(|s| s == "vi" || s == "en").unwrap_or_else(|| if sl == "vi" { "en".to_string() } else { "vi".to_string() });
+
+    if sl == "vi" && tl == "en" {
+        let term = raw_word.trim().to_lowercase();
+        if term.is_empty() {
+            return Err(err(StatusCode::BAD_REQUEST, "Thiếu từ cần tra."));
+        }
+        let cache_key = format!("vi2en:v1:{}::{}", term, sentence);
+        if let Ok(db) = state.db.lock() {
+            if let Ok(Some(payload)) = db
+                .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![cache_key], |r| r.get::<_, String>(0))
+                .optional()
+            {
+                if let Ok(val) = serde_json::from_str::<Value>(&payload) {
+                    return Ok(Json(val));
+                }
+            }
+        }
+        let api_key = user.api_key;
+        if is_groq_key(&api_key) {
+            let prompt = format!(
+                "You are a Vietnamese-English dictionary for Vietnamese learners.\nTarget Vietnamese word/phrase: \"{}\"\nContext sentence (optional): \"{}\"\nReturn JSON only:\n- \"english\": best concise English equivalent (1-4 words)\n- \"phonetic\": IPA transcription of the English word\n- \"partOfSpeech\": part of speech (noun, verb, adjective, adverb, phrase, etc.)\n- \"definitionEn\": one short English definition\n- \"synonyms\": array of up to 5 natural English synonyms or alternatives",
+                term, sentence
+            );
+            if let Ok(val) = call_groq_json(&state.http, &api_key, &prompt, GROQ_TRANSLATE_MODELS, 10).await {
+                let en = val.get("english").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                let pos = val.get("partOfSpeech").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let def_en = val.get("definitionEn").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let synonyms = val
+                    .get("synonyms")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|x| x.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(5).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                let result = LookupResult {
+                    word: term.clone(),
+                    phonetic: val.get("phonetic").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    audio_url: String::new(),
+                    part_of_speech: pos.clone(),
+                    definitions: if def_en.is_empty() { vec![] } else { vec![DefinitionItem { part_of_speech: pos, definition: def_en, example: None }] },
+                    vi_meaning: en,
+                    sentence_translation: None,
+                    phrase_in_sentence: None,
+                    synonyms,
+                };
+                if let Ok(db) = state.db.lock() {
+                    let _ = db.execute(
+                        "INSERT INTO lookup_cache (word, payload) VALUES (?1, ?2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload",
+                        params![cache_key, serde_json::to_string(&result).unwrap()],
+                    );
+                }
+                return Ok(Json(serde_json::to_value(result).unwrap()));
+            }
+        }
+        let translated = translate_google_lang(&state.http, &term, "vi", "en").await;
+        let result = LookupResult {
+            word: term,
+            phonetic: String::new(),
+            audio_url: String::new(),
+            part_of_speech: String::new(),
+            definitions: vec![],
+            vi_meaning: translated,
+            sentence_translation: None,
+            phrase_in_sentence: None,
+            synonyms: vec![],
+        };
+        return Ok(Json(serde_json::to_value(result).unwrap()));
+    }
+
     let word = raw_word
         .trim()
         .to_lowercase()
@@ -1650,9 +1742,9 @@ async fn lookup_word(
     let api_key = user.api_key;
     let has_gemini = !api_key.is_empty();
     let cache_key = if has_gemini {
-        format!("gemini:v5:{}::{}", word, sentence)
+        format!("gemini:v6:{}::{}", word, sentence)
     } else {
-        word.clone()
+        format!("dict:v2:{}", word)
     };
 
     let cached: Option<String> = {
@@ -1741,6 +1833,21 @@ async fn lookup_word(
                     && !s.eq_ignore_ascii_case(&word)
                     && (2..=4).contains(&s.split_whitespace().count())
             });
+        let mut synonyms: Vec<String> = g
+            .get("synonyms")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(&word))
+                    .take(5)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if synonyms.is_empty() {
+            synonyms = dict.4;
+        }
         let result = LookupResult {
             word: word.clone(),
             phonetic: g.get("phonetic").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or(dict.0),
@@ -1750,6 +1857,7 @@ async fn lookup_word(
             vi_meaning: g.get("viMeaning").and_then(|v| v.as_str()).unwrap_or("").to_string(),
             sentence_translation,
             phrase_in_sentence,
+            synonyms,
         };
         if let Ok(db) = state.db.lock() {
             let _ = db.execute(
@@ -1770,13 +1878,14 @@ async fn lookup_word(
         vi_meaning: vi_meaning.clone(),
         sentence_translation: None,
         phrase_in_sentence: None,
+        synonyms: dict.4,
     };
 
     if !result.definitions.is_empty() || !vi_meaning.is_empty() {
         if let Ok(db) = state.db.lock() {
             let _ = db.execute(
                 "INSERT INTO lookup_cache (word, payload) VALUES (?1, ?2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload",
-                params![word, serde_json::to_string(&result).unwrap()],
+                params![cache_key, serde_json::to_string(&result).unwrap()],
             );
         }
     }
@@ -1788,6 +1897,69 @@ async fn lookup_word(
         }
     }
     Ok(Json(serde_json::to_value(result).unwrap()))
+}
+
+#[derive(Deserialize)]
+struct ContextExplainBody {
+    word: Option<String>,
+    sentence: Option<String>,
+}
+
+async fn context_explain(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<ContextExplainBody>,
+) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let word = body.word.unwrap_or_default().trim().to_string();
+    let sentence = body.sentence.unwrap_or_default().trim().to_string();
+    if word.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "Thiếu từ cần giải thích."));
+    }
+
+    let api_key = user.api_key;
+    if api_key.trim().is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "Tài khoản chưa cài Groq API Key trên EchoLine."));
+    }
+
+    let cache_key = format!("ctxai:v1:{}::{}", word.to_lowercase(), sentence);
+    if let Ok(db) = state.db.lock() {
+        if let Ok(Some(payload)) = db
+            .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![cache_key], |r| r.get::<_, String>(0))
+            .optional()
+        {
+            if let Ok(val) = serde_json::from_str::<Value>(&payload) {
+                return Ok(Json(val));
+            }
+        }
+    }
+
+    let ctx_part = if sentence.is_empty() {
+        String::new()
+    } else {
+        format!("Context sentence: \"{}\"\n", sentence)
+    };
+    let prompt = format!(
+        "You are an English-Vietnamese tutor for Vietnamese learners.\nTarget word/phrase: \"{}\"\n{}Explain clearly and concisely in everyday Vietnamese.\nReturn JSON only:\n- \"explanation\": 1-2 short sentences explaining the exact nuance/usage of \"{}\" in this context (or generally if no context)\n- \"sentenceTranslation\": natural Vietnamese translation of the context sentence (empty string if no context)\n- \"examples\": array of 2 short objects {{\"en\": \"...\", \"vi\": \"...\"}} showing natural usage of \"{}\"",
+        word, ctx_part, word, word
+    );
+
+    let result = if is_groq_key(&api_key) {
+        call_groq_json(&state.http, &api_key, &prompt, GROQ_TRANSLATE_MODELS, 15)
+            .await
+            .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Lỗi gọi Groq API: {}", e)))?
+    } else {
+        return Err(err(StatusCode::BAD_REQUEST, "Chế độ AI giải thích ngữ cảnh yêu cầu Groq API Key (gsk_...)."));
+    };
+
+    if let Ok(db) = state.db.lock() {
+        let _ = db.execute(
+            "INSERT INTO lookup_cache (word, payload) VALUES (?1, ?2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload",
+            params![cache_key, result.to_string()],
+        );
+    }
+
+    Ok(Json(result))
 }
 
 fn row_to_vocab(r: &rusqlite::Row) -> rusqlite::Result<Value> {
