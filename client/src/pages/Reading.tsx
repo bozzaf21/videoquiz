@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { BookOpenText, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpenText, Loader2, Pause, Play, Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { api, type ReadingArticle } from '../lib/api';
 import { ClickableSubtitle } from '../components/ClickableSubtitle';
 import { WordPopover } from '../components/WordPopover';
@@ -21,6 +21,13 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   const [genLevel, setGenLevel] = useState(() => localStorage.getItem('echoline_reading_level') || 'B1');
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [ttsPlaying, setTtsPlaying] = useState(false);
+  const [rate, setRate] = useState(1);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCacheRef = useRef<Record<number, string>>({});
 
   useEffect(() => {
     Promise.all([api.getReadings(), api.getVocab()])
@@ -70,6 +77,10 @@ export function Reading({ onVocabChanged }: ReadingProps) {
 
   const handleDelete = async (id: number) => {
     await api.deleteReading(id).catch(() => {});
+    if (audioCacheRef.current[id]) {
+      URL.revokeObjectURL(audioCacheRef.current[id]);
+      delete audioCacheRef.current[id];
+    }
     setArticles((prev) => {
       const next = prev.filter((a) => a.id !== id);
       if (activeId === id) setActiveId(next[0]?.id ?? null);
@@ -78,6 +89,77 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   };
 
   const active = articles.find((a) => a.id === activeId) ?? null;
+
+  useEffect(() => {
+    setPlaying(false);
+    setTtsPlaying(false);
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setAudioUrl(activeId && audioCacheRef.current[activeId] ? audioCacheRef.current[activeId] : null);
+  }, [activeId]);
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = rate;
+  }, [rate, audioUrl]);
+
+  useEffect(() => {
+    return () => {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      Object.values(audioCacheRef.current).forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, []);
+
+  const handleToggleAudio = async () => {
+    if (!active || audioLoading) return;
+
+    if (ttsPlaying && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setTtsPlaying(false);
+      return;
+    }
+
+    if (audioUrl && audioRef.current) {
+      if (playing) {
+        audioRef.current.pause();
+      } else {
+        audioRef.current.playbackRate = rate;
+        void audioRef.current.play();
+      }
+      return;
+    }
+
+    setAudioLoading(true);
+    try {
+      const res = await fetch(`/api/reading/${active.id}/audio`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      audioCacheRef.current[active.id] = objUrl;
+      setAudioUrl(objUrl);
+      setTimeout(() => {
+        if (audioRef.current) {
+          audioRef.current.playbackRate = rate;
+          void audioRef.current.play();
+        }
+      }, 40);
+    } catch {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(active.content);
+        u.lang = 'en-US';
+        u.rate = rate;
+        u.onend = () => setTtsPlaying(false);
+        u.onerror = () => setTtsPlaying(false);
+        setTtsPlaying(true);
+        window.speechSynthesis.speak(u);
+      }
+    } finally {
+      setAudioLoading(false);
+    }
+  };
 
   return (
     <main className="max-w-5xl mx-auto px-4 py-8 md:py-10 space-y-6">
@@ -235,6 +317,60 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                 <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                   {active.level}
                 </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/80 dark:border-neutral-800 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => void handleToggleAudio()}
+                  disabled={audioLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-semibold hover:opacity-90 disabled:opacity-50 shrink-0"
+                >
+                  {audioLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : playing || ttsPlaying ? (
+                    <Pause className="w-3.5 h-3.5" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {audioLoading
+                      ? 'Đang tạo audio...'
+                      : playing || ttsPlaying
+                        ? 'Tạm dừng'
+                        : 'Nghe bài đọc'}
+                  </span>
+                </button>
+
+                <div className="inline-flex items-center gap-1 text-xs">
+                  <Volume2 className="w-3.5 h-3.5 text-neutral-400 mr-0.5" />
+                  {[0.75, 1, 1.25].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setRate(r)}
+                      className={`px-2 py-1 rounded-md font-mono transition-colors ${
+                        rate === r
+                          ? 'bg-indigo-600 text-white font-semibold'
+                          : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-800'
+                      }`}
+                    >
+                      {r}x
+                    </button>
+                  ))}
+                </div>
+
+                {audioUrl && (
+                  <audio
+                    ref={audioRef}
+                    src={audioUrl}
+                    controls
+                    onPlay={() => setPlaying(true)}
+                    onPause={() => setPlaying(false)}
+                    onEnded={() => setPlaying(false)}
+                    className="h-8 flex-1 min-w-[200px]"
+                  />
+                )}
               </div>
 
               {active.targetWords.length > 0 && (

@@ -63,6 +63,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/daily-quests", get(get_daily_quests))
         .route("/api/reading", get(list_readings).post(create_reading))
         .route("/api/reading/generate", post(generate_reading))
+        .route("/api/reading/{id}/audio", get(get_reading_audio))
         .route("/api/reading/{id}", axum::routing::delete(delete_reading))
         .route("/api/progress", post(save_progress))
         .fallback(serve_spa)
@@ -2727,6 +2728,118 @@ async fn generate_reading(
     ))
 }
 
+fn reading_audio_path(id: i64) -> std::path::PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("EchoLine")
+        .join("reading_audio")
+        .join(format!("{}.mp3", id))
+}
+
+fn split_tts_chunks(text: &str, max_len: usize) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        if !current.is_empty() && current.len() + 1 + word.len() > max_len {
+            chunks.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+        if word.ends_with('.') || word.ends_with('!') || word.ends_with('?') {
+            if current.len() >= max_len / 2 {
+                chunks.push(std::mem::take(&mut current));
+            }
+        }
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+async fn get_reading_audio(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let content: String = {
+        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+        db.query_row(
+            "SELECT content FROM reading_articles WHERE id = ?1 AND user_id = ?2",
+            params![id, user.id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "Không tìm thấy bài đọc."))?
+    };
+
+    let path = reading_audio_path(id);
+    if let Ok(bytes) = std::fs::read(&path) {
+        if !bytes.is_empty() {
+            return Ok((
+                [
+                    (header::CONTENT_TYPE, "audio/mpeg"),
+                    (header::CACHE_CONTROL, "private, max-age=86400"),
+                ],
+                bytes,
+            )
+                .into_response());
+        }
+    }
+
+    let chunks = split_tts_chunks(&content, 175);
+    if chunks.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "Bài đọc trống."));
+    }
+
+    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let mut combined: Vec<u8> = Vec::new();
+    for chunk in chunks {
+        let url = format!(
+            "https://translate.google.com/translate_tts?ie=UTF-8&q={}&tl=en&client=tw-ob",
+            urlencoding::encode(&chunk)
+        );
+        let res = state
+            .http
+            .get(url)
+            .header("User-Agent", ua)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Không tạo được audio: {}", e)))?;
+        if !res.status().is_success() {
+            return Err(err(StatusCode::BAD_GATEWAY, format!("TTS lỗi HTTP {}", res.status())));
+        }
+        let bytes = res
+            .bytes()
+            .await
+            .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Lỗi tải audio: {}", e)))?;
+        combined.extend_from_slice(&bytes);
+    }
+
+    if combined.is_empty() {
+        return Err(err(StatusCode::BAD_GATEWAY, "Không nhận được dữ liệu âm thanh."));
+    }
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, &combined);
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "audio/mpeg"),
+            (header::CACHE_CONTROL, "private, max-age=86400"),
+        ],
+        combined,
+    )
+        .into_response())
+}
+
 async fn delete_reading(State(state): State<SharedState>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
     let user = require_user(&state, &headers)?;
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
@@ -2736,6 +2849,7 @@ async fn delete_reading(State(state): State<SharedState>, headers: HeaderMap, Pa
     if changes == 0 {
         return Err(err(StatusCode::NOT_FOUND, "Không tìm thấy bài đọc."));
     }
+    let _ = std::fs::remove_file(reading_audio_path(id));
     Ok(Json(json!({ "deleted": true })))
 }
 
