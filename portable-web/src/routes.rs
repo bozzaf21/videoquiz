@@ -1194,7 +1194,7 @@ async fn translate_with_gemini(http: &reqwest::Client, api_key: &str, text: &str
         format!("\nSurrounding context (use only to understand cut-off phrases, translate ONLY Target): \"{}\"", context.trim())
     };
     let prompt = format!(
-        "Translate the Target English text into smooth, natural, everyday Vietnamese for language learners.\nRules:\n- Stay faithful to the real meaning in context while sounding like natural Vietnamese.\n- Translate conversational phrases, idioms, and slang naturally (e.g. \"with that being said\" = \"tuy nhiên\" / \"nhưng dù sao\", \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never stiff word-for-word phrasing like \"nói như vậy\" or \"rất, rất\".\n- If Target is cut mid-sentence, use the context to translate the fragment naturally.\nReturn JSON only: {{\"translation\": \"...\"}}.{}\nTarget: \"{}\"",
+        "Translate the Target English text into smooth, natural, everyday Vietnamese for language learners.\nRules:\n- Stay faithful to the real meaning in context while sounding like natural Vietnamese.\n- Translate conversational phrases, idioms, and slang naturally (e.g. \"with that being said\" = \"tuy nhiên\" / \"nhưng dù sao\", \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never stiff word-for-word phrasing like \"nói như vậy\" or \"rất, rất\".\n- If Target is a cut-off fragment continuing from the preceding context (e.g. Target is \"production.\" after \"...to\"), translate ONLY that fragment so it flows naturally right after the preceding text—do NOT invent extra prepositions like \"trong\" or \"ở\" that belong to the previous segment.\nReturn JSON only: {{\"translation\": \"...\"}}.{}\nTarget: \"{}\"",
         ctx_line, text
     );
     if is_groq_key(api_key) {
@@ -1277,7 +1277,11 @@ async fn translate_sentence(
         String::new()
     };
     let cache_key = if !api_key.is_empty() {
-        format!("tr:ai5:vi:{}", text)
+        if context.is_empty() {
+            format!("tr:ai6:vi:{}", text)
+        } else {
+            format!("tr:ai6:vi:{}::{}", text, context)
+        }
     } else {
         format!("tr:vi:{}", text)
     };

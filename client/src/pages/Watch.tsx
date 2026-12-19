@@ -140,9 +140,14 @@ export function Watch({ onVocabChanged }: WatchProps) {
 
     Promise.all(
       targets.map(({ idx, text }) => {
-        const ctx = [segments[idx - 1]?.text.trim(), segments[idx + 1]?.text.trim()]
+        const prevText = segments[idx - 1]?.text.trim();
+        const nextText = segments[idx + 1]?.text.trim();
+        const ctx = [
+          prevText ? `Before: "${prevText}"` : '',
+          nextText ? `After: "${nextText}"` : '',
+        ]
           .filter(Boolean)
-          .join(' ... ');
+          .join(' | ');
         return api
           .translateSentence(text, 'gemini', ctx || undefined)
           .then((res) => {
