@@ -2732,12 +2732,87 @@ async fn generate_reading(
     ))
 }
 
-fn reading_audio_path(id: i64) -> std::path::PathBuf {
+fn reading_audio_path(id: i64, ext: &str) -> std::path::PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .join("EchoLine")
         .join("reading_audio")
-        .join(format!("{}.mp3", id))
+        .join(format!("{}.{}", id, ext))
+}
+
+fn find_wav_data_chunk(wav: &[u8]) -> Option<(usize, usize)> {
+    if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut pos = 12usize;
+    while pos + 8 <= wav.len() {
+        let id = &wav[pos..pos + 4];
+        let size = u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]]) as usize;
+        if id == b"data" {
+            let start = pos + 8;
+            let end = start.saturating_add(size).min(wav.len());
+            return Some((pos, end - start));
+        }
+        pos = pos.saturating_add(8).saturating_add(size);
+        if pos % 2 == 1 {
+            pos += 1;
+        }
+    }
+    None
+}
+
+fn concat_wav_chunks(chunks: &[Vec<u8>]) -> Option<Vec<u8>> {
+    let first = chunks.first()?;
+    if chunks.len() == 1 {
+        return Some(first.clone());
+    }
+    let (data_chunk_pos, first_data_len) = find_wav_data_chunk(first)?;
+    let header_len = data_chunk_pos + 8;
+    let mut out = Vec::new();
+    out.extend_from_slice(&first[..header_len]);
+    out.extend_from_slice(&first[header_len..header_len + first_data_len]);
+
+    for chunk in &chunks[1..] {
+        if let Some((pos, len)) = find_wav_data_chunk(chunk) {
+            let start = pos + 8;
+            out.extend_from_slice(&chunk[start..start + len]);
+        }
+    }
+
+    let total_riff_size = (out.len().saturating_sub(8)) as u32;
+    let total_data_size = (out.len().saturating_sub(header_len)) as u32;
+    out[4..8].copy_from_slice(&total_riff_size.to_le_bytes());
+    out[data_chunk_pos + 4..data_chunk_pos + 8].copy_from_slice(&total_data_size.to_le_bytes());
+    Some(out)
+}
+
+async fn synthesize_groq_wav(http: &reqwest::Client, api_key: &str, chunks: &[String]) -> Option<Vec<u8>> {
+    let mut wav_chunks: Vec<Vec<u8>> = Vec::with_capacity(chunks.len());
+    for chunk in chunks {
+        let body = json!({
+            "model": "canopylabs/orpheus-v1-english",
+            "input": chunk,
+            "voice": "hannah",
+            "response_format": "wav"
+        });
+        let res = http
+            .post("https://api.groq.com/openai/v1/audio/speech")
+            .header("Authorization", format!("Bearer {}", api_key))
+            .json(&body)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .ok()?;
+        if !res.status().is_success() {
+            return None;
+        }
+        let bytes = res.bytes().await.ok()?;
+        if bytes.len() < 44 {
+            return None;
+        }
+        wav_chunks.push(bytes.to_vec());
+    }
+    concat_wav_chunks(&wav_chunks)
 }
 
 fn split_tts_chunks(text: &str, max_len: usize) -> Vec<String> {
@@ -2781,13 +2856,29 @@ async fn get_reading_audio(
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "Không tìm thấy bài đọc."))?
     };
 
-    let path = reading_audio_path(id);
-    if let Ok(bytes) = std::fs::read(&path) {
+    let wav_path = reading_audio_path(id, "wav");
+    if let Ok(bytes) = std::fs::read(&wav_path) {
+        if !bytes.is_empty() {
+            return Ok((
+                [
+                    (header::CONTENT_TYPE, "audio/wav"),
+                    (header::CACHE_CONTROL, "private, max-age=86400"),
+                    (header::HeaderName::from_static("x-tts-engine"), "groq"),
+                ],
+                bytes,
+            )
+                .into_response());
+        }
+    }
+
+    let mp3_path = reading_audio_path(id, "mp3");
+    if let Ok(bytes) = std::fs::read(&mp3_path) {
         if !bytes.is_empty() {
             return Ok((
                 [
                     (header::CONTENT_TYPE, "audio/mpeg"),
                     (header::CACHE_CONTROL, "private, max-age=86400"),
+                    (header::HeaderName::from_static("x-tts-engine"), "google"),
                 ],
                 bytes,
             )
@@ -2798,6 +2889,25 @@ async fn get_reading_audio(
     let chunks = split_tts_chunks(&content, 175);
     if chunks.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Bài đọc trống."));
+    }
+
+    // Prefer Groq Orpheus TTS when the account has a Groq API key
+    if is_groq_key(&user.api_key) {
+        if let Some(wav_bytes) = synthesize_groq_wav(&state.http, &user.api_key, &chunks).await {
+            if let Some(parent) = wav_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&wav_path, &wav_bytes);
+            return Ok((
+                [
+                    (header::CONTENT_TYPE, "audio/wav"),
+                    (header::CACHE_CONTROL, "private, max-age=86400"),
+                    (header::HeaderName::from_static("x-tts-engine"), "groq"),
+                ],
+                wav_bytes,
+            )
+                .into_response());
+        }
     }
 
     let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -2829,15 +2939,16 @@ async fn get_reading_audio(
         return Err(err(StatusCode::BAD_GATEWAY, "Không nhận được dữ liệu âm thanh."));
     }
 
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = mp3_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::write(&path, &combined);
+    let _ = std::fs::write(&mp3_path, &combined);
 
     Ok((
         [
             (header::CONTENT_TYPE, "audio/mpeg"),
             (header::CACHE_CONTROL, "private, max-age=86400"),
+            (header::HeaderName::from_static("x-tts-engine"), "google"),
         ],
         combined,
     )
@@ -2853,7 +2964,8 @@ async fn delete_reading(State(state): State<SharedState>, headers: HeaderMap, Pa
     if changes == 0 {
         return Err(err(StatusCode::NOT_FOUND, "Không tìm thấy bài đọc."));
     }
-    let _ = std::fs::remove_file(reading_audio_path(id));
+    let _ = std::fs::remove_file(reading_audio_path(id, "wav"));
+    let _ = std::fs::remove_file(reading_audio_path(id, "mp3"));
     Ok(Json(json!({ "deleted": true })))
 }
 
