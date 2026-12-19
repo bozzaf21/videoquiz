@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bookmark, BookmarkCheck, Languages, Loader2, Volume2, X } from 'lucide-react';
 import { api, type LookupResponse } from '../lib/api';
 import { speakWord as playWordAudio } from '../lib/audio';
@@ -111,7 +112,7 @@ export function WordPopover({
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-label={`Tra từ ${word}`}
@@ -229,6 +230,7 @@ export function WordPopover({
           </div>
         </div>
       ) : null}
-    </div>
+    </div>,
+    document.body
   );
 }
