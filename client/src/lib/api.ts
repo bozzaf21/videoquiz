@@ -258,8 +258,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  generateReading: () =>
-    request<{ item: ReadingArticle }>('/api/reading/generate', { method: 'POST' }),
+  generateReading: (level = 'B1') =>
+    request<{ item: ReadingArticle }>('/api/reading/generate', {
+      method: 'POST',
+      body: JSON.stringify({ level }),
+    }),
   deleteReading: (id: number) =>
     request<{ deleted: boolean }>(`/api/reading/${id}`, { method: 'DELETE' }),
   getWordBankDetail: (word: string) =>

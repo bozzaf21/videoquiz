@@ -18,6 +18,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [title, setTitle] = useState('');
   const [level, setLevel] = useState('B1');
+  const [genLevel, setGenLevel] = useState(() => localStorage.getItem('echoline_reading_level') || 'B1');
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
 
@@ -37,7 +38,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
     setGenerating(true);
     setError('');
     try {
-      const res = await api.generateReading();
+      const res = await api.generateReading(genLevel);
       setArticles((prev) => [res.item, ...prev]);
       setActiveId(res.item.id);
     } catch (err) {
@@ -97,6 +98,25 @@ export function Reading({ onVocabChanged }: ReadingProps) {
             <Plus className="w-3.5 h-3.5" />
             <span>Dán bài đọc</span>
           </button>
+          <label className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-600 dark:text-neutral-300">
+            <span>Trình độ:</span>
+            <select
+              value={genLevel}
+              onChange={(e) => {
+                const next = e.target.value;
+                setGenLevel(next);
+                localStorage.setItem('echoline_reading_level', next);
+              }}
+              aria-label="Chọn trình độ CEFR cho bài đọc"
+              className="bg-transparent font-semibold text-neutral-900 dark:text-white focus:outline-none"
+            >
+              {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lv) => (
+                <option key={lv} value={lv} className="bg-white dark:bg-neutral-900">
+                  {lv}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             onClick={() => void handleGenerate()}
@@ -104,7 +124,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
           >
             {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-            <span>{generating ? 'Đang tạo bài...' : 'Tạo bài từ từ đang học'}</span>
+            <span>{generating ? 'Đang tạo bài...' : `Tạo bài ${genLevel} từ từ đang học`}</span>
           </button>
         </div>
       </div>
@@ -129,7 +149,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
               onChange={(e) => setLevel(e.target.value)}
               className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-3 py-2 text-sm"
             >
-              {['A1', 'A2', 'B1', 'B2', 'C1'].map((lv) => (
+              {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lv) => (
                 <option key={lv} value={lv}>
                   {lv}
                 </option>

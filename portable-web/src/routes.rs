@@ -2636,11 +2636,39 @@ async fn create_reading(
     ))
 }
 
-async fn generate_reading(State(state): State<SharedState>, headers: HeaderMap) -> Result<(StatusCode, Json<Value>), ApiErr> {
+#[derive(Deserialize, Default)]
+struct GenerateReadingBody {
+    level: Option<String>,
+}
+
+async fn generate_reading(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    body: Option<Json<GenerateReadingBody>>,
+) -> Result<(StatusCode, Json<Value>), ApiErr> {
     let user = require_user(&state, &headers)?;
     if !is_groq_key(&user.api_key) {
         return Err(err(StatusCode::BAD_REQUEST, "Cần nhập Groq API Key (gsk_...) trong Cài đặt để tạo bài đọc."));
     }
+
+    let raw_level = body
+        .and_then(|Json(b)| b.level)
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_uppercase();
+    let target_level = match raw_level.as_str() {
+        "A1" | "A2" | "B1" | "B2" | "C1" | "C2" => raw_level,
+        _ => "B1".to_string(),
+    };
+
+    let (word_count, style_note) = match target_level.as_str() {
+        "A1" => ("70-100", "very simple A1 beginner English: short sentences (6-10 words), basic present/past tense, only everyday vocabulary around the target words"),
+        "A2" => ("90-120", "simple A2 elementary English: short clear sentences (8-12 words), common grammar, easy everyday vocabulary; avoid complex idioms or C1/C2 words"),
+        "B1" => ("120-150", "clear B1 intermediate English: natural everyday prose with moderate sentence variety and accessible vocabulary"),
+        "B2" => ("140-180", "natural B2 upper-intermediate English: varied sentence structures, clear arguments or storytelling, useful collocations"),
+        "C1" => ("160-200", "refined C1 advanced English: sophisticated cohesion, nuanced expressions, and rich natural phrasing"),
+        _ => ("170-220", "polished C2 proficient English: nuanced tone, advanced idioms/structures, publication-quality style"),
+    };
 
     let words: Vec<String> = {
         let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
@@ -2653,11 +2681,12 @@ async fn generate_reading(State(state): State<SharedState>, headers: HeaderMap) 
             .filter_map(Result::ok)
             .collect();
         if list.len() < 3 {
+            let wb_level = if target_level == "C2" { "C1" } else { target_level.as_str() };
             let mut wb_stmt = db
-                .prepare("SELECT word FROM word_bank WHERE level IN ('A2', 'B1') ORDER BY RANDOM() LIMIT 6")
+                .prepare("SELECT word FROM word_bank WHERE level = ?1 ORDER BY RANDOM() LIMIT 6")
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
             list = wb_stmt
-                .query_map([], |r| r.get::<_, String>(0))
+                .query_map(params![wb_level], |r| r.get::<_, String>(0))
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
                 .filter_map(Result::ok)
                 .collect();
@@ -2666,15 +2695,19 @@ async fn generate_reading(State(state): State<SharedState>, headers: HeaderMap) 
     };
 
     let prompt = format!(
-        "Write an engaging short English reading passage (120-160 words, clear B1-B2 level) that naturally uses these target words: {}.\nReturn strictly valid JSON: {{\"title\": \"Short engaging title\", \"level\": \"B1\", \"content\": \"The full passage in 2-3 short paragraphs.\"}}",
-        words.join(", ")
+        "Write an engaging short English reading passage ({} words, strictly CEFR {} level) using {}.\nNaturally weave in these target words: {}.\nReturn strictly valid JSON: {{\"title\": \"Short engaging title\", \"level\": \"{}\", \"content\": \"The full passage in 2-3 short paragraphs.\"}}",
+        word_count,
+        target_level,
+        style_note,
+        words.join(", "),
+        target_level
     );
     let val = call_groq_json(&state.http, &user.api_key, &prompt, GROQ_TRANSLATE_MODELS, 25)
         .await
         .map_err(|e| err(StatusCode::BAD_GATEWAY, format!("Không tạo được bài đọc: {}", e)))?;
 
     let title = val.get("title").and_then(|v| v.as_str()).unwrap_or("AI Reading Practice").trim().to_string();
-    let level = val.get("level").and_then(|v| v.as_str()).unwrap_or("B1").trim().to_ascii_uppercase();
+    let level = target_level;
     let content = val.get("content").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     if content.is_empty() {
         return Err(err(StatusCode::BAD_GATEWAY, "AI trả về nội dung trống."));
