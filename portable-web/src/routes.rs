@@ -44,6 +44,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/auth/logout", post(auth_logout))
         .route("/api/settings", get(get_settings).post(save_settings))
         .route("/api/videos", get(list_videos))
+        .route("/api/videos/transcript", get(get_video_transcript))
         .route("/api/videos/import", post(import_video))
         .route("/api/videos/{id}", get(get_video).delete(delete_video))
         .route("/api/lookup", get(lookup_word))
@@ -615,6 +616,51 @@ async fn save_settings(
     db.execute("UPDATE users SET api_key = ?1 WHERE id = ?2", params![clean, user.id])
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(json!({ "hasGeminiKey": !clean.is_empty() })))
+}
+
+async fn get_video_transcript(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiErr> {
+    let _user = require_user(&state, &headers)?;
+    let raw_id = q.get("videoId").map(String::as_str).unwrap_or("");
+    let Some(yt_id) = extract_youtube_id(raw_id) else {
+        return Err(err(StatusCode::BAD_REQUEST, "videoId không hợp lệ."));
+    };
+
+    let cache_key = format!("yt:tr:v1:{}", yt_id);
+    if let Ok(db) = state.db.lock() {
+        if let Ok(Some(payload)) = db
+            .query_row("SELECT payload FROM lookup_cache WHERE word = ?1", params![cache_key], |r| r.get::<_, String>(0))
+            .optional()
+        {
+            if let Ok(val) = serde_json::from_str::<Value>(&payload) {
+                return Ok(Json(val));
+            }
+        }
+    }
+
+    let segments = fetch_youtube_transcript_with_mode(&state.http, &yt_id, "en", true)
+        .await
+        .map_err(|e| err(StatusCode::BAD_GATEWAY, e))?;
+
+    let cues: Vec<Value> = segments
+        .into_iter()
+        .map(|s| json!({ "start": s.start_sec, "end": s.end_sec, "text": s.text }))
+        .collect();
+    let payload = json!({ "cues": cues });
+
+    if !cues.is_empty() {
+        if let Ok(db) = state.db.lock() {
+            let _ = db.execute(
+                "INSERT INTO lookup_cache (word, payload) VALUES (?1, ?2) ON CONFLICT(word) DO UPDATE SET payload = excluded.payload",
+                params![cache_key, payload.to_string()],
+            );
+        }
+    }
+
+    Ok(Json(payload))
 }
 
 async fn list_videos(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
