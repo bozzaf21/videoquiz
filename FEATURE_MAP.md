@@ -38,7 +38,7 @@
 
 ### D. Tra cứu sâu IELTS & Đọc hiểu (kèm Audio)
 - **UI**: [Lookup.tsx](file:///c:/videoquiz/client/src/pages/Lookup.tsx), [DeepWordCard.tsx](file:///c:/videoquiz/client/src/components/DeepWordCard.tsx), [Reading.tsx](file:///c:/videoquiz/client/src/pages/Reading.tsx)
-- **Backend**: `POST /api/lookup/deep`, `GET /api/lookup/deep/recent`, `GET/POST /api/reading`, `POST /api/reading/generate` (chọn CEFR `A1–C2`), `GET /api/reading/{id}/audio` (Groq Orpheus WAV + Google TTS MP3 fallback, lưu file rời tại `EchoLine/reading_audio/`), `DELETE /api/reading/{id}` (xóa cả audio)
+- **Backend**: `POST /api/lookup/deep`, `GET /api/lookup/deep/recent`, `GET/POST /api/reading`, `POST /api/reading/generate` (chọn CEFR `A1–C2`), `GET /api/reading/{id}/audio` ([tts.rs](file:///c:/videoquiz/portable-web/src/tts.rs): Groq Orpheus WAV + Google TTS MP3 fallback, lưu file rời tại `EchoLine/reading_audio/`), `DELETE /api/reading/{id}` (xóa cả audio)
 - **Bảng DB**: `lookup_cache`, `reading_articles`
 
 ### E. Tài khoản, Cài đặt & Tự động cập nhật
@@ -50,14 +50,15 @@
 - **Popup & Cài đặt**: [popup.html](file:///c:/videoquiz/extension/src/popup/popup.html), [popup.ts](file:///c:/videoquiz/extension/src/popup/popup.ts), [storage.ts](file:///c:/videoquiz/extension/src/shared/storage.ts)
 - **Background Worker**: [background/index.ts](file:///c:/videoquiz/extension/src/background/index.ts) (proxy API EchoLine tránh CORS/Mixed Content, `TRANSLATE` & `TRANSLATE_BATCH` gọi thẳng Google Translate `client=gtx`), [background/transcript.ts](file:///c:/videoquiz/extension/src/background/transcript.ts)
 - **Tra từ bôi đen trên mọi web**: [content/index.ts](file:///c:/videoquiz/extension/src/content/index.ts), [content/card.ts](file:///c:/videoquiz/extension/src/content/card.ts), [content/position.ts](file:///c:/videoquiz/extension/src/content/position.ts)
-- **Phụ đề song ngữ YouTube**: [content/youtube.ts](file:///c:/videoquiz/extension/src/content/youtube.ts), [shared/transcript.ts](file:///c:/videoquiz/extension/src/shared/transcript.ts) (chi tiết xem [YOUTUBE_SUBTITLES_LOG.md](file:///c:/videoquiz/extension/YOUTUBE_SUBTITLES_LOG.md))
+- **Phụ đề song ngữ YouTube**: [content/youtube.ts](file:///c:/videoquiz/extension/src/content/youtube.ts) (luồng bắt `/api/timedtext`, batch prefetch, phím tắt `A`/`S`/`D`), [content/ytOverlay.ts](file:///c:/videoquiz/extension/src/content/ytOverlay.ts) (Shadow DOM overlay), [shared/transcript.ts](file:///c:/videoquiz/extension/src/shared/transcript.ts) (chi tiết xem [YOUTUBE_SUBTITLES_LOG.md](file:///c:/videoquiz/extension/YOUTUBE_SUBTITLES_LOG.md))
 
 ---
 
 ## 3. Điểm nóng "nợ kỹ thuật" cần dọn dần (Bước 3 & 4)
 
-1. **`portable-web/src/routes.rs` (~3.200 dòng)**: gom toàn bộ auth, lookup, vocab, word_bank, reading, videos, updater vào 1 file → nên tách dần thành các module `routes/auth.rs`, `routes/lookup.rs`, `routes/vocab.rs`, `routes/reading.rs`, `routes/videos.rs`.
-2. **`extension/src/content/youtube.ts` (~620 dòng)**: đang gộp cả state player, `PerformanceObserver`, `triggerYouTubeTimedText` (auto-pulse CC bằng `setTimeout`), batch prefetch và DOM fallback → nên tách UI overlay và bộ lấy/đồng bộ transcript ra 2 file nhỏ.
+1. **`portable-web/src/routes.rs` (~3.100 dòng)**: đã tách phần TTS sang [tts.rs](file:///c:/videoquiz/portable-web/src/tts.rs); vẫn còn auth, lookup, vocab, word_bank, reading, videos, updater trong 1 file → nên tách dần thành `routes/auth.rs`, `routes/lookup.rs`, `routes/vocab.rs`, `routes/reading.rs`, `routes/videos.rs`.
+2. **`extension/src/content/youtube.ts`**: đã tách Shadow DOM UI sang [ytOverlay.ts](file:///c:/videoquiz/extension/src/content/ytOverlay.ts) và xóa bỏ DOM fallback cũ; còn lại ~330 dòng gọn nhẹ.
 3. **`portable-web/src/db.rs` còn bảng `whisper_jobs`**: dù pipeline Whisper đã bỏ, bảng và câu cleanup vẫn còn trong `init_db` (có thể giữ để tương thích DB cũ hoặc dọn sau).
 4. **Cơ chế `generate_reading`**: lấy `ORDER BY RANDOM() LIMIT 8` từ `vocab_items` nên có thể trùng từ giữa các bài đọc liên tiếp nếu chưa lọc các `target_words` gần đây.
 5. **Thư mục `server/`**: là backend Node/Supabase cũ, tách biệt với `portable-web/` đang chạy thực tế trên Orange Pi Lite — tránh sửa nhầm sang `server/` khi làm tính năng cho Orange Pi Lite.
+6. **TypeScript ratcheting**: [client/tsconfig.json](file:///c:/videoquiz/client/tsconfig.json) và [extension/tsconfig.json](file:///c:/videoquiz/extension/tsconfig.json) đã bật `strict`, `noUnusedLocals`, `noUnusedParameters` (kiểm tra tự động qua `npm run verify`).
