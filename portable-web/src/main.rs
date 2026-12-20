@@ -3,6 +3,7 @@
 mod db;
 mod routes;
 mod srs;
+mod tts;
 mod youtube;
 
 use chrono::Utc;
