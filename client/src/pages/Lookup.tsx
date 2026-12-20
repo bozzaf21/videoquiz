@@ -125,24 +125,25 @@ export function Lookup({ onVocabChanged, onOpenSettings }: LookupProps) {
   };
 
   return (
-    <main className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Tra cứu từ vựng IELTS</h1>
-        <p className="text-sm text-neutral-500">
+    <main className="max-w-4xl mx-auto px-4 py-8 md:py-12 space-y-8">
+      <header className="space-y-2">
+        <p className="eyebrow">EchoLine Dictionary</p>
+        <h1 className="page-title">Tra cứu từ vựng IELTS</h1>
+        <p className="body-copy">
           Gõ một từ hoặc cụm từ tiếng Anh (tối đa 4 chữ) để xem nghĩa, collocations, cách dùng trong IELTS, lỗi hay gặp và phát âm.
         </p>
       </header>
 
       {hasKey === false && (
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-sm text-amber-800 dark:text-amber-300">
+        <div className="card p-5 flex flex-wrap items-center justify-between gap-3 border border-amber-500/30 bg-amber-500/10">
+          <div className="flex items-center gap-2.5 text-sm text-amber-700 dark:text-amber-300">
             <KeyRound className="w-4 h-4 shrink-0" />
             <span>Cần nhập Gemini API Key miễn phí từ Google AI Studio để tra cứu sâu.</span>
           </div>
           <button
             type="button"
             onClick={onOpenSettings}
-            className="px-3.5 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+            className="btn-secondary px-4 py-1.5 text-xs bg-amber-600 text-white hover:bg-amber-700 dark:bg-amber-600 dark:text-white dark:hover:bg-amber-500"
           >
             Nhập API Key
           </button>
@@ -152,15 +153,15 @@ export function Lookup({ onVocabChanged, onOpenSettings }: LookupProps) {
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 shadow-sm space-y-4"
+        className="card p-6 space-y-4"
       >
-        <div className="space-y-2">
-          <label htmlFor="deep-lookup-input" className="block text-xs font-semibold uppercase tracking-wider text-neutral-500">
+        <div className="space-y-2.5">
+          <label htmlFor="deep-lookup-input" className="block text-xs font-medium text-neutral-500 dark:text-neutral-400">
             Từ cần tra
           </label>
           <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2" />
               <input
                 id="deep-lookup-input"
                 type="search"
@@ -174,13 +175,13 @@ export function Lookup({ onVocabChanged, onOpenSettings }: LookupProps) {
                   setSuggestions([]);
                 }}
                 placeholder="mitigate"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="input pl-11 pr-4"
               />
             </div>
             <button
               type="submit"
               disabled={Boolean(busyTerm)}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-60 transition-colors"
+              className="btn-primary px-6 py-2.5 shrink-0"
             >
               {busyTerm ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
               <span>{busyTerm ? 'Đang tra...' : 'Tra từ'}</span>
@@ -188,15 +189,15 @@ export function Lookup({ onVocabChanged, onOpenSettings }: LookupProps) {
           </div>
 
           {busyTerm && (
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 pl-2">
               Đang soạn mục tra cứu cho &ldquo;{busyTerm}&rdquo; bằng Gemini ({elapsed} giây)...
             </p>
           )}
-          {error && <p className="text-xs text-red-500">{error}</p>}
+          {error && <p className="text-xs text-rose-500 pl-2">{error}</p>}
 
           {suggestions.length > 0 && !busyTerm && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs text-neutral-500">Có phải bạn muốn tra:</span>
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">Có phải bạn muốn tra:</span>
               {suggestions.map((s) => (
                 <button
                   key={s}
@@ -206,7 +207,7 @@ export function Lookup({ onVocabChanged, onOpenSettings }: LookupProps) {
                     setQuery(s);
                     void runLookup(s);
                   }}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 hover:bg-indigo-100"
+                  className="btn-secondary px-3 py-1 text-xs text-indigo-700 dark:text-indigo-400"
                 >
                   {s}
                 </button>
@@ -216,7 +217,7 @@ export function Lookup({ onVocabChanged, onOpenSettings }: LookupProps) {
         </div>
 
         {recent.length > 0 && (
-          <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap items-center gap-2">
+          <div className="pt-3 border-t border-neutral-200/70 dark:border-neutral-800 flex flex-wrap items-center gap-2">
             <span className="text-xs text-neutral-400">Đã tra (lưu cache):</span>
             {recent.map((item) => (
               <button
@@ -228,10 +229,10 @@ export function Lookup({ onVocabChanged, onOpenSettings }: LookupProps) {
                   setEntry(item.result);
                   setError('');
                 }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                className={`px-3 py-1 rounded-full text-xs font-normal transition-colors ${
                   entry?.term.toLowerCase() === item.term
-                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
+                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-black'
+                    : 'bg-neutral-200/70 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'
                 }`}
               >
                 {item.term}
@@ -242,13 +243,13 @@ export function Lookup({ onVocabChanged, onOpenSettings }: LookupProps) {
       </form>
 
       {busyTerm && (
-        <div className="rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 space-y-4 animate-pulse">
-          <div className="h-7 w-44 rounded-lg bg-neutral-200 dark:bg-neutral-800" />
-          <div className="h-4 w-72 rounded bg-neutral-200 dark:bg-neutral-800" />
+        <div className="card p-7 space-y-4 animate-pulse">
+          <div className="h-7 w-44 rounded-full bg-neutral-200 dark:bg-neutral-800" />
+          <div className="h-4 w-72 rounded-full bg-neutral-200 dark:bg-neutral-800" />
           <div className="grid sm:grid-cols-3 gap-3 pt-2">
-            <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
-            <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
-            <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+            <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
+            <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
+            <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
           </div>
         </div>
       )}

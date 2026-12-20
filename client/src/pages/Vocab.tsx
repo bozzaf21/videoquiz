@@ -76,21 +76,22 @@ export function Vocab({ onVocabChanged }: VocabProps) {
   };
 
   return (
-    <main className="max-w-4xl mx-auto px-4 py-8 md:py-10 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Sổ từ vựng</h1>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
+    <main className="max-w-4xl mx-auto px-4 py-8 md:py-12 space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-2">
+          <p className="eyebrow">EchoLine Vocab</p>
+          <h1 className="page-title">Sổ từ vựng</h1>
+          <p className="body-copy">
             {tab === 'personal'
               ? 'Các từ bạn đã lưu để ôn tập Spaced Repetition.'
               : 'Kho 5.000 từ Oxford 3000 & 5000 phân theo cấp độ CEFR.'}
           </p>
         </div>
 
-        <div className="relative inline-grid grid-cols-2 p-1 rounded-full border border-neutral-200/80 dark:border-neutral-800/80 bg-neutral-100/90 dark:bg-neutral-900/90 shadow-sm self-start">
+        <div className="relative inline-grid grid-cols-2 p-1 rounded-full glass self-start shrink-0">
           <span
             aria-hidden="true"
-            className="spring-pill absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-white dark:bg-neutral-800 shadow-sm ring-1 ring-black/5 dark:ring-white/10 pointer-events-none"
+            className="spring-pill absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-white dark:bg-neutral-800 pointer-events-none"
             style={{
               transform: tab === 'personal' ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
             }}
@@ -98,10 +99,10 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           <button
             type="button"
             onClick={() => setTab('personal')}
-            className={`relative z-10 px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-200 ${
+            className={`relative z-10 px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors duration-200 ${
               tab === 'personal'
-                ? 'text-neutral-950 dark:text-white'
-                : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
+                ? 'text-neutral-900 dark:text-neutral-50'
+                : 'text-neutral-500 dark:text-white/70 hover:text-neutral-900 dark:hover:text-white'
             }`}
           >
             Từ video &amp; đã lưu
@@ -109,10 +110,10 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           <button
             type="button"
             onClick={() => setTab('bank')}
-            className={`relative z-10 px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-200 ${
+            className={`relative z-10 px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors duration-200 ${
               tab === 'bank'
-                ? 'text-neutral-950 dark:text-white'
-                : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200'
+                ? 'text-neutral-900 dark:text-neutral-50'
+                : 'text-neutral-500 dark:text-white/70 hover:text-neutral-900 dark:hover:text-white'
             }`}
           >
             Kho từ vựng
@@ -133,10 +134,10 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-normal transition-colors ${
                     statusFilter === st
-                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                      : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-black'
+                      : 'btn-secondary px-3.5 py-1.5 text-xs'
                   }`}
                 >
                   {st === 'all' ? 'Tất cả' : STATUS_LABELS[st].label}
@@ -145,13 +146,13 @@ export function Vocab({ onVocabChanged }: VocabProps) {
             </div>
 
             <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Tìm từ hoặc nghĩa..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white"
+                className="input pl-10 pr-4 py-2"
               />
             </div>
           </div>
@@ -159,9 +160,9 @@ export function Vocab({ onVocabChanged }: VocabProps) {
       {loading ? (
         <p className="text-sm text-neutral-500 dark:text-neutral-400 py-8">Đang tải sổ từ...</p>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center space-y-2">
+        <div className="card border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center space-y-2">
           <BookOpen className="w-8 h-8 mx-auto text-neutral-300 dark:text-neutral-700" />
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+          <p className="body-copy">
             Chưa có từ nào. Mở một video và bấm vào từ bất kỳ trên phụ đề để lưu.
           </p>
         </div>
@@ -172,12 +173,12 @@ export function Vocab({ onVocabChanged }: VocabProps) {
             return (
               <div
                 key={item.id}
-                className="rounded-2xl border border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-neutral-900 p-4 flex flex-col justify-between gap-3 hover:border-neutral-300 dark:hover:border-neutral-700 hover:shadow-md hover:shadow-black/5 dark:hover:shadow-black/30 transition-all duration-150"
+                className="card p-6 flex flex-col justify-between gap-4 transition-colors duration-150"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-base font-semibold">{item.word}</h2>
+                      <h2 className="text-[19px] font-semibold tracking-[0.012em]">{item.word}</h2>
                       {item.phonetic && (
                         <span className="text-xs font-mono text-neutral-400">{item.phonetic}</span>
                       )}
@@ -185,7 +186,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                         type="button"
                         onClick={() => speak(item)}
                         aria-label={`Nghe phát âm ${item.word}`}
-                        className="p-1 rounded-lg text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                        className="btn-icon p-1.5"
                       >
                         <Volume2 className="w-3.5 h-3.5" />
                       </button>
@@ -204,7 +205,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                         type="button"
                         onClick={() => handleDelete(item.id)}
                         aria-label={`Xóa ${item.word}`}
-                        className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                        className="btn-icon p-1.5 hover:text-rose-500"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -212,7 +213,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                   </div>
 
                   {item.vi_meaning && (
-                    <p className="text-sm font-medium text-indigo-600 dark:text-indigo-400">
+                    <p className="text-sm font-medium text-indigo-700 dark:text-indigo-400">
                       {item.vi_meaning}
                     </p>
                   )}
@@ -223,7 +224,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                   )}
                 </div>
 
-                <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400 space-y-1.5">
+                <div className="pt-3 border-t border-neutral-200/70 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400 space-y-1.5">
                   {item.example_sentence && (
                     <p className="italic line-clamp-2 text-pretty">“{item.example_sentence}”</p>
                   )}
@@ -231,17 +232,17 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                     <Clock className="w-3 h-3 shrink-0" />
                     <span>{formatNextReview(item)}</span>
                   </div>
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
                     <Link
                       to={`/lookup?term=${encodeURIComponent(item.word)}`}
-                      className="inline-block text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
+                      className="link font-normal"
                     >
                       Xem chi tiết →
                     </Link>
                     {item.source !== 'word_bank' && item.video_id && item.example_sentence && (
                       <Link
                         to={`/watch/${item.video_id}?sentence=${encodeURIComponent(item.example_sentence)}&word=${encodeURIComponent(item.word)}`}
-                        className="inline-block text-neutral-700 dark:text-neutral-300 hover:underline font-medium"
+                        className="link font-normal text-neutral-700 dark:text-neutral-300"
                       >
                         Xem lại trong video →
                       </Link>

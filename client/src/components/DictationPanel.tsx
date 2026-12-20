@@ -119,14 +119,14 @@ export function DictationPanel({
         onKeyDown={handleKeyDown}
         rows={2}
         placeholder="Gõ những gì bạn nghe được..."
-        className="w-full min-h-[64px] sm:min-h-[88px] rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-3.5 py-2.5 sm:py-3 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white resize-none"
+        className="textarea min-h-[64px] sm:min-h-[88px] text-base leading-relaxed resize-none"
       />
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={handleCheck}
-          className="px-3.5 py-2 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+          className="btn-primary px-4 py-2 text-xs"
         >
           <Check className="w-3.5 h-3.5" />
           <span>Kiểm tra</span>
@@ -137,7 +137,7 @@ export function DictationPanel({
           onPointerDown={keepInputFocus}
           onMouseDown={keepInputFocus}
           onClick={handleHint}
-          className="px-2.5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 transition-colors"
+          className="btn-secondary px-3.5 py-2 text-xs"
         >
           <Lightbulb className="w-3.5 h-3.5" />
           <span>Gợi ý</span>
@@ -151,7 +151,7 @@ export function DictationPanel({
             setShowAnswer((v) => !v);
             inputRef.current?.focus({ preventScroll: true });
           }}
-          className="px-2.5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 transition-colors"
+          className="btn-secondary px-3.5 py-2 text-xs"
         >
           {showAnswer ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
           <span>{showAnswer ? 'Ẩn' : 'Đáp án'}</span>
@@ -162,7 +162,7 @@ export function DictationPanel({
           onPointerDown={keepInputFocus}
           onMouseDown={keepInputFocus}
           onClick={handleReplayClick}
-          className="ml-auto px-2.5 py-2 rounded-xl text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1 transition-colors"
+          className="btn-ghost ml-auto px-3.5 py-2 text-xs"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>Nghe lại</span>
@@ -170,7 +170,7 @@ export function DictationPanel({
       </div>
 
       {hint && (
-        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+        <div className="rounded-2xl bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300 flex items-center justify-between gap-2">
           <span>
             Gợi ý từ #{hint.index}:{' '}
             <strong className="font-mono tracking-wider">
@@ -184,18 +184,18 @@ export function DictationPanel({
       )}
 
       {result && (
-        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
+        <div className="card-inset p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
               Kết quả đối chiếu (bấm vào từ để tra)
             </span>
             <span
               className={`text-xs font-semibold px-2.5 py-0.5 rounded-full tabular-nums ${
                 result.score >= 80
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                   : result.score >= 50
-                  ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                  : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
               }`}
             >
               {result.score}% chính xác
@@ -211,12 +211,12 @@ export function DictationPanel({
                   key={i}
                   type="button"
                   onClick={() => clean && onSelectWord(clean, segment.text)}
-                  className={`px-1.5 py-0.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                     tok.status === 'correct'
-                      ? 'bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                       : tok.status === 'wrong'
-                      ? 'bg-rose-100/80 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
-                      : 'bg-neutral-200/80 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300 border border-dashed border-neutral-400 dark:border-neutral-600'
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      : 'bg-neutral-200/80 text-neutral-600 dark:bg-neutral-700/60 dark:text-neutral-300 border border-dashed border-neutral-400 dark:border-neutral-600'
                   } ${isSaved ? 'underline decoration-dotted underline-offset-4' : ''}`}
                   title={tok.status === 'wrong' ? `Bạn gõ: "${tok.typed}"` : 'Bấm để tra từ'}
                 >
@@ -227,7 +227,7 @@ export function DictationPanel({
           </div>
 
           {translation && (
-            <p className="text-xs text-indigo-600 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/40 rounded-lg px-3 py-2">
+            <p className="text-xs text-indigo-700 dark:text-indigo-400 bg-indigo-500/10 rounded-xl px-3 py-2">
               {translation}
             </p>
           )}
@@ -236,7 +236,7 @@ export function DictationPanel({
             <button
               type="button"
               onClick={onNext}
-              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
+              className="link text-xs font-normal flex items-center gap-1"
             >
               <span>Sang câu tiếp theo</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -246,10 +246,10 @@ export function DictationPanel({
       )}
 
       {showAnswer && !result && (
-        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60 p-3.5 space-y-2 text-sm text-neutral-700 dark:text-neutral-300">
+        <div className="card-inset p-4 space-y-2 text-sm text-neutral-700 dark:text-neutral-200">
           <p>{segment.text}</p>
           {translation && (
-            <p className="text-xs text-indigo-600 dark:text-indigo-300">{translation}</p>
+            <p className="text-xs text-indigo-700 dark:text-indigo-400">{translation}</p>
           )}
         </div>
       )}

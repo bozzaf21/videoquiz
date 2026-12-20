@@ -24,8 +24,8 @@ export function ClickableSubtitle({ text, savedWords, onSelectWord, className = 
               e.stopPropagation();
               onSelectWord(clean, text);
             }}
-            className={`inline rounded px-0.5 -mx-0.5 transition-colors hover:bg-indigo-100 dark:hover:bg-indigo-900/50 hover:text-indigo-700 dark:hover:text-indigo-300 cursor-pointer ${
-              isSaved ? 'underline decoration-dotted decoration-indigo-500 underline-offset-4' : ''
+            className={`inline rounded-lg px-0.5 -mx-0.5 transition-colors hover:bg-indigo-500/15 hover:text-indigo-700 dark:hover:text-indigo-400 cursor-pointer ${
+              isSaved ? 'underline decoration-dotted decoration-indigo-400 underline-offset-4' : ''
             }`}
           >
             {part}

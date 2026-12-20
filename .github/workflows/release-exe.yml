@@ -7,6 +7,7 @@ on:
     paths:
       - 'portable-web/**'
       - 'client/**'
+      - 'tokens.json'
       - '.github/workflows/release-exe.yml'
     tags:
       - 'v*'

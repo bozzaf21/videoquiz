@@ -182,15 +182,15 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, Props>(
     }, [youtubeId, retryNonce]);
 
     return (
-      <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-sm">
+      <div className="relative aspect-video w-full overflow-hidden rounded-3xl bg-black">
         <div ref={hostRef} className="w-full h-full [&>iframe]:w-full [&>iframe]:h-full" />
         {loadError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center bg-neutral-950/90 text-neutral-200">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center bg-black/90 text-neutral-200">
             <p className="text-xs sm:text-sm max-w-sm text-neutral-300">{loadError}</p>
             <button
               type="button"
               onClick={() => setRetryNonce((n) => n + 1)}
-              className="px-3.5 py-1.5 rounded-lg bg-white text-neutral-900 text-xs font-medium hover:opacity-90"
+              className="btn-primary px-4 py-1.5 text-xs"
             >
               Thử tải lại
             </button>
