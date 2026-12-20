@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BookOpenText, Loader2, Pause, Play, Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, BookOpenText, Loader2, Moon, Pause, Play, Plus, Repeat, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { api, type ReadingArticle } from '../lib/api';
 import { ClickableSubtitle } from '../components/ClickableSubtitle';
 import { WordPopover } from '../components/WordPopover';
@@ -27,6 +27,9 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   const [playing, setPlaying] = useState(false);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [rate, setRate] = useState(1);
+  const [isLoop, setIsLoop] = useState(false);
+  const [sleepEndAt, setSleepEndAt] = useState<number | null>(null);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCacheRef = useRef<Record<number, string>>({});
 
@@ -96,9 +99,25 @@ export function Reading({ onVocabChanged }: ReadingProps) {
 
   const active = articles.find((a) => a.id === activeId) ?? null;
 
+  const checkSleepExpiry = useCallback(() => {
+    if (sleepEndAt === null) return false;
+    if (Date.now() >= sleepEndAt) {
+      if (audioRef.current) audioRef.current.pause();
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      setPlaying(false);
+      setTtsPlaying(false);
+      setSleepEndAt(null);
+      setSleepRemainingSec(0);
+      return true;
+    }
+    return false;
+  }, [sleepEndAt]);
+
   useEffect(() => {
     setPlaying(false);
     setTtsPlaying(false);
+    setSleepEndAt(null);
+    setSleepRemainingSec(0);
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (audioRef.current) {
       audioRef.current.pause();
@@ -106,6 +125,20 @@ export function Reading({ onVocabChanged }: ReadingProps) {
     }
     setAudioUrl(activeId && audioCacheRef.current[activeId] ? audioCacheRef.current[activeId] : null);
   }, [activeId]);
+
+  useEffect(() => {
+    if (sleepEndAt === null) {
+      setSleepRemainingSec(0);
+      return;
+    }
+    const updateRemaining = () => {
+      if (checkSleepExpiry()) return;
+      setSleepRemainingSec(Math.max(0, Math.ceil((sleepEndAt - Date.now()) / 1000)));
+    };
+    updateRemaining();
+    const id = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepEndAt, checkSleepExpiry]);
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.playbackRate = rate;
@@ -386,11 +419,67 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                   ))}
                 </div>
 
+                <button
+                  type="button"
+                  onClick={() => setIsLoop((v) => !v)}
+                  aria-pressed={isLoop}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                    isLoop
+                      ? 'bg-indigo-600 text-white font-semibold'
+                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <Repeat className="w-3.5 h-3.5" />
+                  <span>Lặp</span>
+                </button>
+
+                <label
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs transition-colors ${
+                    sleepEndAt !== null
+                      ? 'bg-indigo-600 text-white font-semibold'
+                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <Moon className="w-3.5 h-3.5 shrink-0" />
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const mins = Number(e.target.value);
+                      if (!mins) {
+                        setSleepEndAt(null);
+                        setSleepRemainingSec(0);
+                      } else {
+                        setSleepEndAt(Date.now() + mins * 60_000);
+                      }
+                    }}
+                    aria-label="Hẹn giờ tắt"
+                    className="bg-transparent focus:outline-none cursor-pointer font-medium"
+                  >
+                    <option value="" disabled hidden>
+                      {sleepEndAt !== null
+                        ? `${String(Math.floor(sleepRemainingSec / 60)).padStart(2, '0')}:${String(
+                            sleepRemainingSec % 60
+                          ).padStart(2, '0')}`
+                        : 'Hẹn giờ'}
+                    </option>
+                    <option value="0" className="bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white">
+                      Tắt
+                    </option>
+                    {[5, 10, 15, 30, 60].map((m) => (
+                      <option key={m} value={m} className="bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white">
+                        {m}p
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
                 {audioUrl && (
                   <audio
                     ref={audioRef}
                     src={audioUrl}
                     controls
+                    loop={isLoop}
+                    onTimeUpdate={() => checkSleepExpiry()}
                     onPlay={() => setPlaying(true)}
                     onPause={() => setPlaying(false)}
                     onEnded={() => setPlaying(false)}
