@@ -1,6 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
-    http::{header, HeaderMap, StatusCode, Uri},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -13,6 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use crate::db::{seed_user_sample_videos, SharedState};
@@ -28,7 +30,84 @@ struct Assets;
 type ApiErr = (StatusCode, Json<Value>);
 
 fn err(status: StatusCode, msg: impl Into<String>) -> ApiErr {
-    (status, Json(json!({ "error": msg.into() })))
+    let message = msg.into();
+    if status == StatusCode::INTERNAL_SERVER_ERROR {
+        eprintln!("[500] {}", message);
+        return (
+            status,
+            Json(json!({ "error": "Lỗi máy chủ nội bộ. Vui lòng thử lại sau." })),
+        );
+    }
+    (status, Json(json!({ "error": message })))
+}
+
+fn is_server_mode() -> bool {
+    std::env::var("ECHOLINE_NO_SHUTDOWN").as_deref() == Ok("1")
+}
+
+fn is_https(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https"))
+        .unwrap_or(false)
+        || is_server_mode()
+}
+
+fn client_ip(headers: &HeaderMap) -> String {
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+        if let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty()) {
+            return first.to_string();
+        }
+    }
+    "direct".to_string()
+}
+
+static RATE_BUCKETS: LazyLock<Mutex<HashMap<String, Vec<i64>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn check_rate_limit(bucket: &str, key: &str, max_hits: usize, window_secs: i64) -> Result<(), ApiErr> {
+    let now = Utc::now().timestamp();
+    let full_key = format!("{}:{}", bucket, key);
+    let mut map = RATE_BUCKETS
+        .lock()
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Rate limiter lock"))?;
+    let hits = map.entry(full_key).or_default();
+    hits.retain(|&ts| now - ts < window_secs);
+    if hits.len() >= max_hits {
+        return Err(err(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
+        ));
+    }
+    hits.push(now);
+    Ok(())
+}
+
+async fn security_headers(req: axum::extract::Request, next: Next) -> Response {
+    let https = is_https(req.headers());
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        header::HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(self), geolocation=()"),
+    );
+    if https {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
+    res
 }
 
 pub fn router(state: SharedState) -> Router {
@@ -68,6 +147,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/reading/{id}", axum::routing::delete(delete_reading))
         .route("/api/progress", post(save_progress))
         .fallback(serve_spa)
+        .layer(middleware::from_fn(security_headers))
         .with_state(state)
 }
 
@@ -93,6 +173,9 @@ async fn ping(State(state): State<SharedState>) -> StatusCode {
 }
 
 async fn bye(State(state): State<SharedState>) -> StatusCode {
+    if is_server_mode() {
+        return StatusCode::FORBIDDEN;
+    }
     let now = Utc::now().timestamp_millis();
     state.bye_at_ms.store(now, Ordering::Relaxed);
     StatusCode::NO_CONTENT
@@ -184,6 +267,9 @@ async fn check_update(State(state): State<SharedState>) -> Json<Value> {
 }
 
 async fn apply_update(State(state): State<SharedState>) -> Result<Json<Value>, ApiErr> {
+    if is_server_mode() {
+        return Err(err(StatusCode::FORBIDDEN, "Tính năng tự cập nhật bị tắt ở chế độ server."));
+    }
     let current = env!("CARGO_PKG_VERSION");
     let rel = fetch_latest_release(&state.http)
         .await
@@ -335,10 +421,11 @@ fn require_user(state: &SharedState, headers: &HeaderMap) -> Result<AuthUser, Ap
     get_session_user(state, headers)?.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "Vui lòng đăng nhập để tiếp tục."))
 }
 
-fn session_cookie(token: &str, max_age_secs: i64) -> String {
+fn session_cookie(token: &str, max_age_secs: i64, secure: bool) -> String {
+    let secure_attr = if secure { "; Secure" } else { "" };
     format!(
-        "echoline_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
-        token, max_age_secs
+        "echoline_session={}; Path=/; HttpOnly; SameSite=Lax{}; Max-Age={}",
+        token, secure_attr, max_age_secs
     )
 }
 
@@ -367,14 +454,16 @@ async fn auth_me(State(state): State<SharedState>, headers: HeaderMap) -> Result
 
 async fn auth_register(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Json(body): Json<AuthBody>,
 ) -> Result<Response, ApiErr> {
+    check_rate_limit("register", &client_ip(&headers), 5, 900)?;
     let Some(username) = normalize_username(&body.username.unwrap_or_default()) else {
         return Err(err(StatusCode::BAD_REQUEST, "Tên đăng nhập 3–32 ký tự (chữ, số, _, ., -)."));
     };
     let password = body.password.unwrap_or_default();
-    if password.len() < 4 {
-        return Err(err(StatusCode::BAD_REQUEST, "Mật khẩu cần ít nhất 4 ký tự."));
+    if password.len() < 8 {
+        return Err(err(StatusCode::BAD_REQUEST, "Mật khẩu cần ít nhất 8 ký tự."));
     }
     let user_id = random_hex(16)?;
     let salt = random_hex(16)?;
@@ -395,6 +484,7 @@ async fn auth_register(
         )
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         let _ = seed_user_sample_videos(&db, &user_id);
+        let _ = db.execute("DELETE FROM sessions WHERE expires_at <= datetime('now')", []);
         db.execute(
             "INSERT INTO sessions (token, user_id, expires_at) VALUES (?1, ?2, datetime('now', '+30 days'))",
             params![token, user_id],
@@ -402,7 +492,7 @@ async fn auth_register(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     }
 
-    let cookie = session_cookie(&token, 30 * 24 * 3600);
+    let cookie = session_cookie(&token, 30 * 24 * 3600, is_https(&headers));
     Ok((
         StatusCode::CREATED,
         [(header::SET_COOKIE, cookie)],
@@ -413,8 +503,10 @@ async fn auth_register(
 
 async fn auth_login(
     State(state): State<SharedState>,
+    headers: HeaderMap,
     Json(body): Json<AuthBody>,
 ) -> Result<Response, ApiErr> {
+    check_rate_limit("login", &client_ip(&headers), 10, 300)?;
     let Some(username) = normalize_username(&body.username.unwrap_or_default()) else {
         return Err(err(StatusCode::BAD_REQUEST, "Tên đăng nhập hoặc mật khẩu không đúng."));
     };
@@ -437,6 +529,7 @@ async fn auth_login(
         if !verify_password(&password, &pw_hash) {
             return Err(err(StatusCode::UNAUTHORIZED, "Tên đăng nhập hoặc mật khẩu không đúng."));
         }
+        let _ = db.execute("DELETE FROM sessions WHERE expires_at <= datetime('now')", []);
         db.execute(
             "INSERT INTO sessions (token, user_id, expires_at) VALUES (?1, ?2, datetime('now', '+30 days'))",
             params![token, uid],
@@ -445,7 +538,7 @@ async fn auth_login(
         (uid, !api_key.is_empty())
     };
 
-    let cookie = session_cookie(&token, 30 * 24 * 3600);
+    let cookie = session_cookie(&token, 30 * 24 * 3600, is_https(&headers));
     Ok((
         StatusCode::OK,
         [(header::SET_COOKIE, cookie)],
@@ -462,7 +555,7 @@ async fn auth_logout(State(state): State<SharedState>, headers: HeaderMap) -> Re
     }
     Ok((
         StatusCode::OK,
-        [(header::SET_COOKIE, session_cookie("", 0))],
+        [(header::SET_COOKIE, session_cookie("", 0, is_https(&headers)))],
         Json(json!({ "ok": true })),
     )
         .into_response())
@@ -3139,5 +3232,16 @@ mod tests {
         assert_eq!(super::normalize_username("  Tuan_01 ").as_deref(), Some("tuan_01"));
         assert_eq!(super::normalize_username("ab"), None);
         assert_eq!(super::normalize_username("bad user!"), None);
+    }
+
+    #[test]
+    fn test_security_helpers() {
+        let c_sec = super::session_cookie("tok", 60, true);
+        assert!(c_sec.contains("HttpOnly") && c_sec.contains("SameSite=Lax") && c_sec.contains("; Secure"));
+        let c_plain = super::session_cookie("tok", 60, false);
+        assert!(!c_plain.contains("; Secure"));
+        assert!(super::check_rate_limit("test_bucket", "1.2.3.4", 2, 60).is_ok());
+        assert!(super::check_rate_limit("test_bucket", "1.2.3.4", 2, 60).is_ok());
+        assert!(super::check_rate_limit("test_bucket", "1.2.3.4", 2, 60).is_err());
     }
 }
