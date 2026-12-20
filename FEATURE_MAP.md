@@ -33,7 +33,7 @@
 
 ### C. Sổ từ vựng, Kho Oxford 5000 & Ôn tập SRS (SM-2)
 - **UI**: [Vocab.tsx](file:///c:/videoquiz/client/src/pages/Vocab.tsx), [WordBankPanel.tsx](file:///c:/videoquiz/client/src/components/WordBankPanel.tsx), [Review.tsx](file:///c:/videoquiz/client/src/pages/Review.tsx)
-- **Backend**: `GET/POST /api/vocab`, `PATCH/DELETE /api/vocab/{id}`, `GET /api/vocab/review`, `POST /api/vocab/{id}/review`, `GET /api/word-bank`, `GET /api/word-bank/stats`, `GET /api/word-bank/{word}`, `POST /api/vocab/from-bank` trong [routes.rs](file:///c:/videoquiz/portable-web/src/routes.rs) & [srs.rs](file:///c:/videoquiz/portable-web/src/services/srs.ts) / [portable-web/src/srs.rs](file:///c:/videoquiz/portable-web/src/srs.rs)
+- **Backend**: `GET/POST /api/vocab`, `PATCH/DELETE /api/vocab/{id}`, `GET /api/vocab/review`, `POST /api/vocab/{id}/review`, `GET /api/word-bank`, `GET /api/word-bank/stats`, `GET /api/word-bank/{word}`, `POST /api/vocab/from-bank` trong [routes.rs](file:///c:/videoquiz/portable-web/src/routes.rs) & [portable-web/src/srs.rs](file:///c:/videoquiz/portable-web/src/srs.rs)
 - **Bảng DB**: `vocab_items`, `word_bank`, `lookup_cache`
 
 ### D. Tra cứu sâu IELTS & Đọc hiểu (kèm Audio)
