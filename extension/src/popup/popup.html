@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EchoLine Lookup</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div>
+        <h1>EchoLine Lookup</h1>
+        <p class="sub" id="conn-status">Đang kiểm tra kết nối...</p>
+      </div>
+      <label class="switch" title="Bật/tắt tra từ tự động">
+        <input type="checkbox" id="toggle-enabled" />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="card">
+      <label class="field-label" for="server-url">Server EchoLine (Orange Pi Lite)</label>
+      <div class="row">
+        <input
+          type="url"
+          id="server-url"
+          placeholder="http://192.168.1.100:3001"
+          autocomplete="off"
+        />
+        <button type="button" id="btn-save-url" class="btn-secondary">Lưu</button>
+      </div>
+      <p class="hint" id="server-msg"></p>
+    </section>
+
+    <section class="card" id="auth-section">
+      <div id="logged-out-view">
+        <div class="field-label">Đăng nhập tài khoản EchoLine</div>
+        <input type="text" id="username" placeholder="Tên đăng nhập" autocomplete="username" />
+        <input
+          type="password"
+          id="password"
+          placeholder="Mật khẩu"
+          autocomplete="current-password"
+        />
+        <button type="button" id="btn-login" class="btn-primary full">Đăng nhập</button>
+        <p class="hint error" id="auth-msg"></p>
+      </div>
+
+      <div id="logged-in-view" hidden>
+        <div class="user-row">
+          <div>
+            <div class="user-name" id="user-name"></div>
+            <div class="user-key" id="user-key-status"></div>
+          </div>
+          <button type="button" id="btn-logout" class="btn-secondary">Đăng xuất</button>
+        </div>
+        <a id="open-vocab-link" href="#" target="_blank" class="link-btn">Mở sổ từ EchoLine →</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div>
+          <div class="field-label" style="margin-bottom:2px;">Phụ đề song ngữ YouTube</div>
+          <div style="font-size:11px;color:#64748b;">Hiện thêm phụ đề tiếng Việt dưới CC YouTube</div>
+        </div>
+        <label class="switch" title="Bật/tắt phụ đề song ngữ YouTube">
+          <input type="checkbox" id="toggle-yt-subs" />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="field-label">Trang web đã tắt tự động dịch</div>
+      <div id="domain-list" class="domain-list"></div>
+    </section>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test": "node --test src/lib/grading.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

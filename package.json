@@ -4,7 +4,8 @@
   "scripts": {
     "dev": "concurrently -n API,WEB -c cyan,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
     "build": "npm --prefix server run build && npm --prefix client run build",
-    "test": "npm --prefix server test"
+    "test": "npm --prefix server test",
+    "verify": "npm --prefix client test && npm --prefix extension test && npm --prefix extension run typecheck && npm --prefix extension run build && npm --prefix client run build"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
