@@ -11,86 +11,39 @@
     overflow-x: hidden;
   }
 
-  /* DESIGN.md: plain canvas (no gradient), SF Pro-style tracking */
   body {
     position: relative;
-    letter-spacing: -0.011em;
-    -webkit-font-smoothing: antialiased;
   }
 
-  h1,
-  h2,
-  h3 {
-    font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
-    letter-spacing: -0.015em;
+  body::before {
+    content: '';
+    position: fixed;
+    inset: -20% -10% auto -10%;
+    height: 520px;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(50% 65% at 50% 0%, rgba(99, 102, 241, 0.14), transparent 72%),
+      radial-gradient(35% 55% at 82% 10%, rgba(139, 92, 246, 0.10), transparent 68%),
+      radial-gradient(30% 45% at 18% 15%, rgba(56, 189, 248, 0.06), transparent 68%);
+    animation: aurora-drift 16s ease-in-out infinite alternate;
+    will-change: transform;
   }
 
-  a {
-    text-underline-offset: 3px;
-  }
-
-  :focus-visible {
-    outline: 2px solid #0071e3;
-    outline-offset: 2px;
+  .dark body::before {
+    background:
+      radial-gradient(50% 65% at 50% 0%, rgba(99, 102, 241, 0.22), transparent 72%),
+      radial-gradient(35% 55% at 82% 10%, rgba(139, 92, 246, 0.15), transparent 68%),
+      radial-gradient(30% 45% at 18% 15%, rgba(56, 189, 248, 0.09), transparent 68%);
   }
 }
 
-/* DESIGN.md components — shared by every page; tweak here, not per component. */
-@layer components {
-  /* Primary CTA pill: the only chromatic button (Apple Blue). */
-  .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-full bg-indigo-600 px-5 py-2 text-sm font-normal text-white transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none;
+@keyframes aurora-drift {
+  0% {
+    transform: translate3d(-2%, 0, 0) scale(1);
   }
-  /* Monochrome filled pill (Smoke on dark, light gray on light). */
-  .btn-secondary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-full bg-neutral-200/70 px-5 py-2 text-sm font-normal text-neutral-900 transition hover:bg-neutral-200 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none dark:bg-neutral-800 dark:text-neutral-50 dark:hover:bg-neutral-700;
-  }
-  /* Ghost pill: text-only affordance. */
-  .btn-ghost {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-normal text-neutral-600 transition hover:bg-neutral-200/60 hover:text-neutral-900 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none dark:text-white/80 dark:hover:bg-neutral-800/70 dark:hover:text-white;
-  }
-  /* Circular icon button. */
-  .btn-icon {
-    @apply inline-flex items-center justify-center rounded-full p-2 text-neutral-500 transition hover:bg-neutral-200/60 hover:text-neutral-900 active:scale-95 disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-neutral-800/70 dark:hover:text-white;
-  }
-  /* Text link with arrow — Link Blue. */
-  .link {
-    @apply text-indigo-700 transition hover:underline dark:text-indigo-400;
-  }
-
-  /* Card surface: 28px radius, tonal contrast instead of shadow. */
-  .card {
-    @apply rounded-3xl bg-white dark:bg-neutral-900;
-  }
-  /* Nested surface inside a card. */
-  .card-inset {
-    @apply rounded-2xl bg-neutral-100 dark:bg-neutral-800/70;
-  }
-  /* Glassmorphic floating surface. */
-  .glass {
-    @apply bg-white/70 backdrop-blur-xl dark:bg-[rgba(66,66,69,0.72)];
-  }
-
-  /* Pill input (radius 210px) and soft textarea. */
-  .input {
-    @apply w-full rounded-full border border-neutral-300 bg-white px-5 py-2.5 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-indigo-600 focus:outline-none dark:border-neutral-700 dark:bg-black dark:text-neutral-50 dark:placeholder:text-neutral-500 dark:focus:border-indigo-500;
-  }
-  .textarea {
-    @apply w-full rounded-2xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-indigo-600 focus:outline-none dark:border-neutral-700 dark:bg-black dark:text-neutral-50 dark:placeholder:text-neutral-500 dark:focus:border-indigo-500;
-  }
-
-  /* Typography roles. */
-  .eyebrow {
-    @apply text-[17px] font-normal tracking-[-0.022em] text-neutral-500 dark:text-neutral-400;
-  }
-  .page-title {
-    @apply text-[40px] font-semibold leading-[1.1] tracking-normal text-neutral-900 md:text-[56px] md:leading-[1.07] md:tracking-[-0.005em] dark:text-neutral-50;
-  }
-  .section-title {
-    @apply text-[28px] font-semibold leading-[1.14] tracking-[0.007em] text-neutral-900 dark:text-neutral-50;
-  }
-  .body-copy {
-    @apply text-[17px] leading-[1.47] tracking-[-0.022em] text-neutral-500 dark:text-neutral-400;
+  100% {
+    transform: translate3d(2%, 14px, 0) scale(1.05);
   }
 }
 
@@ -123,6 +76,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  body::before,
   .page-enter,
   .stagger-item {
     animation: none !important;

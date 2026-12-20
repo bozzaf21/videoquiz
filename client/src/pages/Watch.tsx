@@ -293,13 +293,13 @@ export function Watch({ onVocabChanged }: WatchProps) {
         <Link
           to="/"
           aria-label="Quay lại thư viện"
-          className="btn-icon p-2.5 bg-neutral-200/70 dark:bg-neutral-900 shrink-0"
+          className="p-2 rounded-xl border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
         </Link>
         <div className="min-w-0">
-          <h1 className="font-semibold text-[19px] md:text-[21px] tracking-[-0.01em] truncate">{video.title}</h1>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+          <h1 className="font-semibold text-base md:text-lg truncate">{video.title}</h1>
+          <p className="text-xs text-neutral-500">
             {video.channel} • {segments.length} câu phụ đề
           </p>
         </div>
@@ -308,7 +308,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left column: Video + Controls + Desktop Bottom Subtitle */}
         <div className={showSidePanel ? 'lg:col-span-8 space-y-3.5' : 'lg:col-span-12 max-w-5xl mx-auto w-full space-y-3.5'}>
-          <div className="sticky top-14 z-20 lg:static bg-neutral-50 dark:bg-black">
+          <div className="sticky top-14 z-20 lg:static bg-neutral-50 dark:bg-neutral-950">
             <YouTubePlayer
               ref={playerRef}
               youtubeId={video.youtube_id}
@@ -319,7 +319,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
           </div>
 
           {showBottomSub && activeSegment && mode !== 'dictation' && (
-            <div className="hidden lg:block card px-6 py-5">
+            <div className="hidden lg:block rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-4 py-4">
               <div className="space-y-1.5 text-center min-w-0">
                 <p className="text-lg xl:text-xl leading-relaxed font-medium">
                   <ClickableSubtitle
@@ -338,7 +338,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-1.5 sm:gap-2 rounded-full card px-3 sm:px-4 py-2 overflow-x-auto">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 overflow-x-auto">
             <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
               <button
                 type="button"
@@ -348,7 +348,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 disabled={activeIdx === 0}
                 aria-label="Câu trước"
                 title="Câu trước (A hoặc Alt+A)"
-                className="btn-icon p-2 disabled:opacity-30"
+                className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipBack className="w-4 h-4" />
               </button>
@@ -360,7 +360,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={() => (isPlaying ? playerRef.current?.pause() : handleReplay())}
                 aria-label={isPlaying ? 'Tạm dừng' : 'Phát câu hiện tại'}
                 title="Nghe lại câu (Space / R hoặc Ctrl+Space)"
-                className="btn-primary px-3.5 sm:px-4 py-2 text-xs"
+                className="px-3 sm:px-3.5 py-2 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity"
               >
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
                 <span>{isPlaying ? 'Tạm dừng' : 'Nghe câu'}</span>
@@ -374,7 +374,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 disabled={activeIdx >= segments.length - 1}
                 aria-label="Câu tiếp theo"
                 title="Câu sau (D hoặc Alt+D)"
-                className="btn-icon p-2 disabled:opacity-30"
+                className="p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipForward className="w-4 h-4" />
               </button>
@@ -386,10 +386,10 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={() => setLoop((v) => !v)}
                 aria-pressed={loop}
                 title="Lặp lại câu hiện tại"
-                className={`p-2 rounded-full transition-colors ${
+                className={`p-2 rounded-xl transition-colors ${
                   loop
-                    ? 'bg-indigo-500/20 text-indigo-700 dark:text-indigo-400'
-                    : 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/60 dark:hover:bg-neutral-800'
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                 }`}
               >
                 <Repeat className="w-4 h-4" />
@@ -404,10 +404,10 @@ export function Watch({ onVocabChanged }: WatchProps) {
                   onPointerDown={(e) => e.preventDefault()}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => handleSpeedChange(s)}
-                  className={`px-2.5 py-1.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-mono transition-colors ${
+                  className={`px-2 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-xs font-mono transition-colors ${
                     rate === s
-                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-black font-semibold'
-                      : 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/60 dark:hover:bg-neutral-800'
+                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 font-semibold'
+                      : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                   }`}
                 >
                   {s}x
@@ -421,10 +421,10 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={toggleTrans}
                 aria-pressed={showTrans}
                 title="Bật/tắt dịch phụ đề"
-                className={`px-2.5 py-1.5 rounded-full transition-colors inline-flex items-center gap-1 text-xs font-medium ${
+                className={`p-1.5 rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-medium ${
                   showTrans
-                    ? 'bg-indigo-500/20 text-indigo-700 dark:text-indigo-400'
-                    : 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/60 dark:hover:bg-neutral-800'
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                 }`}
               >
                 <Languages className="w-4 h-4" />
@@ -444,10 +444,10 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 }}
                 aria-pressed={showBottomSub}
                 title="Bật/tắt phụ đề dưới video"
-                className={`hidden lg:inline-flex p-1.5 rounded-full transition-colors ${
+                className={`hidden lg:inline-flex p-1.5 rounded-lg transition-colors ${
                   showBottomSub
-                    ? 'bg-indigo-500/20 text-indigo-700 dark:text-indigo-400'
-                    : 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/60 dark:hover:bg-neutral-800'
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                 }`}
               >
                 <Subtitles className="w-4 h-4" />
@@ -464,10 +464,10 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 }}
                 aria-pressed={showSidePanel}
                 title="Bật/tắt bảng phụ đề bên cạnh"
-                className={`hidden lg:inline-flex p-1.5 rounded-full transition-colors ${
+                className={`hidden lg:inline-flex p-1.5 rounded-lg transition-colors ${
                   showSidePanel
-                    ? 'bg-indigo-500/20 text-indigo-700 dark:text-indigo-400'
-                    : 'text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/60 dark:hover:bg-neutral-800'
+                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                 }`}
               >
                 <PanelRight className="w-4 h-4" />
@@ -480,9 +480,9 @@ export function Watch({ onVocabChanged }: WatchProps) {
         <div
           className={`${
             showSidePanel ? 'lg:col-span-4' : 'lg:hidden'
-          } card overflow-hidden`}
+          } rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden`}
         >
-          <div className="grid grid-cols-3 border-b border-neutral-200/70 dark:border-neutral-800 p-1.5 gap-1">
+          <div className="grid grid-cols-3 border-b border-neutral-200 dark:border-neutral-800 p-1.5 gap-1 bg-neutral-50 dark:bg-neutral-950/60">
             {[
               { key: 'transcript' as const, label: 'Phụ đề', icon: Subtitles },
               { key: 'dictation' as const, label: 'Dictation', icon: PenLine },
@@ -492,10 +492,10 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 key={key}
                 type="button"
                 onClick={() => setMode(key)}
-                className={`py-2 px-2 rounded-full text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                className={`py-2 px-2 rounded-xl text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 transition-colors ${
                   mode === key
-                    ? 'bg-neutral-200/80 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-50'
-                    : 'text-neutral-500 dark:text-white/70 hover:text-neutral-900 dark:hover:text-white'
+                    ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-sm'
+                    : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -518,10 +518,10 @@ export function Watch({ onVocabChanged }: WatchProps) {
                       key={seg.id}
                       ref={isActive ? activeItemRef : undefined}
                       onClick={() => playSegmentAt(i)}
-                      className={`p-3 rounded-2xl transition-colors cursor-pointer ${
+                      className={`p-3 rounded-xl border transition-colors cursor-pointer ${
                         isActive
-                          ? 'bg-indigo-500/15 ring-1 ring-indigo-500/40'
-                          : 'hover:bg-neutral-100 dark:hover:bg-neutral-800/50'
+                          ? 'border-neutral-900 dark:border-white bg-neutral-50 dark:bg-neutral-800/70'
+                          : 'border-transparent hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
                       }`}
                     >
                       <div className="flex items-center justify-between text-[11px] text-neutral-400 font-mono mb-1">

@@ -201,26 +201,25 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   };
 
   return (
-    <main className="max-w-5xl mx-auto px-4 py-8 md:py-12 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-2">
-          <p className="eyebrow">EchoLine Reading</p>
-          <h1 className="page-title">Đọc hiểu</h1>
-          <p className="body-copy">
+    <main className="max-w-5xl mx-auto px-4 py-8 md:py-10 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Đọc hiểu</h1>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-0.5">
             Tạo bài đọc từ các từ bạn đang ôn hoặc dán bài đọc riêng; bấm vào từ bất kỳ để tra &amp; lưu.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setShowAdd((v) => !v)}
-            className="btn-secondary px-4 py-2 text-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-800"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Dán bài đọc</span>
           </button>
-          <label className="inline-flex items-center gap-1.5 rounded-full bg-neutral-200/70 dark:bg-neutral-800 px-3.5 py-2 text-xs text-neutral-700 dark:text-neutral-300">
+          <label className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-600 dark:text-neutral-300">
             <span>Trình độ:</span>
             <select
               value={genLevel}
@@ -243,7 +242,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
             type="button"
             onClick={() => void handleGenerate()}
             disabled={generating}
-            className="btn-primary px-5 py-2 text-xs"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
           >
             {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
             <span>{generating ? 'Đang tạo bài...' : `Tạo bài ${genLevel} từ từ đang học`}</span>
@@ -256,7 +255,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       {showAdd && (
         <form
           onSubmit={handleCreate}
-          className="card p-6 space-y-3"
+          className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4 space-y-3"
         >
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -264,15 +263,15 @@ export function Reading({ onVocabChanged }: ReadingProps) {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Tiêu đề bài đọc..."
-              className="input flex-1 py-2"
+              className="flex-1 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-3 py-2 text-sm"
             />
             <select
               value={level}
               onChange={(e) => setLevel(e.target.value)}
-              className="input sm:w-28 py-2"
+              className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-3 py-2 text-sm"
             >
               {['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map((lv) => (
-                <option key={lv} value={lv} className="bg-white dark:bg-neutral-900">
+                <option key={lv} value={lv}>
                   {lv}
                 </option>
               ))}
@@ -283,20 +282,20 @@ export function Reading({ onVocabChanged }: ReadingProps) {
             onChange={(e) => setContent(e.target.value)}
             rows={5}
             placeholder="Dán đoạn văn tiếng Anh vào đây..."
-            className="textarea"
+            className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-3 py-2 text-sm"
           />
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setShowAdd(false)}
-              className="btn-ghost px-4 py-1.5 text-xs"
+              className="px-3 py-1.5 rounded-lg text-xs text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={!content.trim()}
-              className="btn-primary px-5 py-1.5 text-xs"
+              className="px-4 py-1.5 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-semibold disabled:opacity-40"
             >
               Lưu bài đọc
             </button>
@@ -307,9 +306,9 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       {loading ? (
         <p className="text-sm text-neutral-500 py-8">Đang tải bài đọc...</p>
       ) : articles.length === 0 ? (
-        <div className="card border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center space-y-2">
+        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center space-y-2">
           <BookOpenText className="w-8 h-8 mx-auto text-neutral-300 dark:text-neutral-700" />
-          <p className="body-copy">
+          <p className="text-sm text-neutral-500">
             Chưa có bài đọc nào. Hãy bấm <strong>Tạo bài từ từ đang học</strong> hoặc dán bài đọc của riêng bạn.
           </p>
         </div>
@@ -327,15 +326,15 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                   setActiveId(a.id);
                   setMobileDetail(true);
                 }}
-                className={`p-4 rounded-2xl cursor-pointer transition-colors flex items-start justify-between gap-2 ${
+                className={`p-3.5 rounded-2xl border cursor-pointer transition-colors flex items-start justify-between gap-2 ${
                   a.id === activeId
-                    ? 'bg-white dark:bg-neutral-900 ring-1 ring-indigo-600/60'
-                    : 'bg-neutral-100/70 dark:bg-neutral-900/50 hover:bg-neutral-200/70 dark:hover:bg-neutral-900'
+                    ? 'border-neutral-900 dark:border-white bg-white dark:bg-neutral-900'
+                    : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-400 dark:hover:border-neutral-600'
                 }`}
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-400">
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                       {a.level}
                     </span>
                     <h2 className="text-sm font-semibold truncate">{a.title}</h2>
@@ -349,7 +348,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                     void handleDelete(a.id);
                   }}
                   aria-label={`Xóa ${a.title}`}
-                  className="btn-icon p-1.5 hover:text-rose-500"
+                  className="p-1 rounded-lg text-neutral-400 hover:text-rose-500"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -359,32 +358,32 @@ export function Reading({ onVocabChanged }: ReadingProps) {
 
           {active && (
             <article
-              className={`card p-6 sm:p-7 space-y-5 ${
+              className={`rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 sm:p-6 space-y-4 ${
                 mobileDetail ? '' : 'hidden lg:block'
               }`}
             >
               <button
                 type="button"
                 onClick={() => setMobileDetail(false)}
-                className="lg:hidden btn-ghost px-3 py-1.5 text-xs"
+                className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Danh sách bài đọc</span>
               </button>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200/70 dark:border-neutral-800 pb-4">
-                <h2 className="section-title text-[24px] sm:text-[28px]">{active.title}</h2>
-                <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 dark:border-neutral-800 pb-3">
+                <h2 className="text-lg font-bold">{active.title}</h2>
+                <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                   {active.level}
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 card-inset px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/80 dark:border-neutral-800 px-3 py-2">
                 <button
                   type="button"
                   onClick={() => void handleToggleAudio()}
                   disabled={audioLoading}
-                  className="btn-primary px-4 py-1.5 text-xs shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-semibold hover:opacity-90 disabled:opacity-50 shrink-0"
                 >
                   {audioLoading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -409,10 +408,10 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                       key={r}
                       type="button"
                       onClick={() => setRate(r)}
-                      className={`px-2.5 py-1 rounded-full font-mono transition-colors ${
+                      className={`px-2 py-1 rounded-md font-mono transition-colors ${
                         rate === r
-                          ? 'bg-neutral-900 text-white dark:bg-white dark:text-black font-semibold'
-                          : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-700/70'
+                          ? 'bg-indigo-600 text-white font-semibold'
+                          : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-800'
                       }`}
                     >
                       {r}x
@@ -424,10 +423,10 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                   type="button"
                   onClick={() => setIsLoop((v) => !v)}
                   aria-pressed={isLoop}
-                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                     isLoop
-                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-black font-semibold'
-                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-700/70'
+                      ? 'bg-indigo-600 text-white font-semibold'
+                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-800'
                   }`}
                 >
                   <Repeat className="w-3.5 h-3.5" />
@@ -435,10 +434,10 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                 </button>
 
                 <label
-                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs transition-colors ${
                     sleepEndAt !== null
-                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-black font-semibold'
-                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-700/70'
+                      ? 'bg-indigo-600 text-white font-semibold'
+                      : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-800'
                   }`}
                 >
                   <Moon className="w-3.5 h-3.5 shrink-0" />
@@ -496,7 +495,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                     <span
                       key={w}
                       lang="en"
-                      className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 font-medium"
+                      className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-medium"
                     >
                       {w}
                     </span>

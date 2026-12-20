@@ -39,18 +39,18 @@ export function AuthModal({ open, required = false, onClose, onSuccess }: AuthMo
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
       <div
         role="dialog"
         aria-label="Đăng nhập EchoLine"
-        className="w-full max-w-sm card p-7 space-y-5"
+        className="w-full max-w-sm rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 shadow-2xl space-y-5"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-[21px] font-semibold tracking-[0.011em] leading-[1.19]">
+            <h2 className="text-lg font-bold tracking-tight">
               {mode === 'login' ? 'Đăng nhập EchoLine' : 'Tạo tài khoản mới'}
             </h2>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+            <p className="text-xs text-neutral-500 mt-0.5">
               Lưu riêng kho video, sổ từ vựng, lịch ôn SRS và API key của bạn.
             </p>
           </div>
@@ -59,7 +59,7 @@ export function AuthModal({ open, required = false, onClose, onSuccess }: AuthMo
               type="button"
               onClick={onClose}
               aria-label="Đóng"
-              className="btn-icon p-1.5"
+              className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800"
             >
               <X className="w-4 h-4" />
             </button>
@@ -76,7 +76,7 @@ export function AuthModal({ open, required = false, onClose, onSuccess }: AuthMo
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Tên đăng nhập (vd: tuan_01)"
-            className="input"
+            className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white"
           />
           <input
             type="password"
@@ -86,15 +86,15 @@ export function AuthModal({ open, required = false, onClose, onSuccess }: AuthMo
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Mật khẩu (tối thiểu 4 ký tự)"
-            className="input"
+            className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white"
           />
 
-          {error && <p className="text-xs text-rose-500 pl-2">{error}</p>}
+          {error && <p className="text-xs text-rose-500">{error}</p>}
 
           <button
             type="submit"
             disabled={loading}
-            className="btn-primary w-full py-2.5"
+            className="w-full py-2.5 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-sm font-medium flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -107,7 +107,7 @@ export function AuthModal({ open, required = false, onClose, onSuccess }: AuthMo
           </button>
         </form>
 
-        <p className="text-center text-xs text-neutral-500 dark:text-neutral-400">
+        <p className="text-center text-xs text-neutral-500">
           {mode === 'login' ? 'Chưa có tài khoản?' : 'Đã có tài khoản?'}{' '}
           <button
             type="button"
@@ -115,7 +115,7 @@ export function AuthModal({ open, required = false, onClose, onSuccess }: AuthMo
               setMode((m) => (m === 'login' ? 'signup' : 'login'));
               setError('');
             }}
-            className="link font-medium"
+            className="font-semibold text-neutral-900 dark:text-white hover:underline"
           >
             {mode === 'login' ? 'Đăng ký' : 'Đăng nhập'}
           </button>

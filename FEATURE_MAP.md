@@ -15,8 +15,6 @@
 
 **Lệnh chuẩn ở root**: `npm run verify` (chạy test `client` + test `extension` + typecheck + build cả `extension` và `client`).
 
-**Giao diện**: [tokens.json](file:///c:/videoquiz/tokens.json) (theo [DESIGN.md](file:///c:/videoquiz/DESIGN.md)) là nguồn token duy nhất; [client/tailwind.config.js](file:///c:/videoquiz/client/tailwind.config.js) đọc file này và map lại `neutral`/`indigo` → đổi màu/radius ở `tokens.json`, không sửa từng component.
-
 ---
 
 ## 2. Bản đồ tính năng → File → API / Database

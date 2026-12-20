@@ -64,32 +64,32 @@ export function DeepWordCard({
   ].filter((t) => t.show);
 
   return (
-    <article className="card overflow-hidden">
-      <header className="p-7 bg-neutral-900 text-neutral-50 dark:bg-black/40 border-b border-neutral-800 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+    <article className="rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden shadow-sm">
+      <header className="p-6 bg-neutral-900 text-white dark:bg-neutral-950 border-b border-neutral-800 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 lang="en" className="text-[32px] font-semibold tracking-[0.004em] leading-[1.13]">
+            <h2 lang="en" className="text-3xl font-bold tracking-tight">
               {entry.term}
             </h2>
             <button
               type="button"
               onClick={() => speakWord(entry.term)}
               aria-label="Nghe phát âm"
-              className="p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 transition-colors"
             >
               <Volume2 className="w-4 h-4" />
             </button>
             {entry.level && (
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300">
+              <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-500 text-white">
                 {entry.level}
               </span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm text-neutral-300">
             {entry.ipa && <span className="font-mono">{entry.ipa}</span>}
-            {entry.pos && <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-xs">{entry.pos}</span>}
+            {entry.pos && <span className="px-2 py-0.5 rounded-md bg-white/10 text-xs">{entry.pos}</span>}
           </div>
-          <p className="text-lg font-medium text-indigo-400">{entry.meaning}</p>
+          <p className="text-lg font-semibold text-indigo-300">{entry.meaning}</p>
           {entry.definition && (
             <p lang="en" className="text-sm text-neutral-300">
               {entry.definition}
@@ -104,11 +104,11 @@ export function DeepWordCard({
                 type="button"
                 onClick={onAddToVocab}
                 disabled={isSaved || savingCard}
-                className={
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
                   isSaved
-                    ? 'inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-normal bg-emerald-500/20 text-emerald-300 transition-colors'
-                    : 'btn-primary px-5 py-2 text-xs'
-                }
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-white text-neutral-900 hover:opacity-90'
+                }`}
               >
                 {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
                 <span>
@@ -126,7 +126,7 @@ export function DeepWordCard({
                   type="button"
                   onClick={onMarkMastered}
                   disabled={savingCard}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-normal bg-white/10 text-neutral-200 hover:bg-emerald-500/25 hover:text-emerald-200 transition-colors disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 text-neutral-200 hover:bg-emerald-500/25 hover:text-emerald-200 border border-white/15 transition-colors disabled:opacity-50"
                 >
                   <CheckCheck className="w-4 h-4" />
                   <span>Đã thuộc (bỏ qua)</span>
@@ -145,7 +145,7 @@ export function DeepWordCard({
       </header>
 
       {jumpTabs.length > 1 && (
-        <nav className="px-7 py-3 border-b border-neutral-200/70 dark:border-neutral-800 flex flex-wrap gap-1.5">
+        <nav className="px-6 py-3 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950/50 flex flex-wrap gap-1.5">
           {jumpTabs.map((t) => (
             <button
               key={t.id}
@@ -153,7 +153,7 @@ export function DeepWordCard({
               onClick={() =>
                 document.getElementById(`lookup-sec-${t.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
-              className="btn-ghost px-3 py-1 text-xs"
+              className="px-2.5 py-1 rounded-lg text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 transition-colors"
             >
               {t.label}
             </button>
@@ -161,17 +161,17 @@ export function DeepWordCard({
         </nav>
       )}
 
-      <div className="p-7 space-y-8">
+      <div className="p-6 space-y-8">
         {(entry.family.length > 0 || entry.collocations.length > 0) && (
           <section className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Họ từ và cụm hay đi cùng</h3>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-500">Họ từ và cụm hay đi cùng</h3>
             <div className="grid sm:grid-cols-2 gap-4">
               {entry.family.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Cùng gốc</p>
+                  <p className="text-xs font-semibold text-neutral-500">Cùng gốc</p>
                   <div className="flex flex-wrap gap-1.5">
                     {entry.family.map((f) => (
-                      <span key={f} lang="en" className="px-3 py-1 rounded-full text-xs bg-neutral-200/70 dark:bg-neutral-800 font-medium">
+                      <span key={f} lang="en" className="px-2.5 py-1 rounded-lg text-xs bg-neutral-100 dark:bg-neutral-800 font-medium">
                         {f}
                       </span>
                     ))}
@@ -180,13 +180,13 @@ export function DeepWordCard({
               )}
               {entry.collocations.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Hay đi cùng (Collocations)</p>
+                  <p className="text-xs font-semibold text-neutral-500">Hay đi cùng (Collocations)</p>
                   <div className="flex flex-wrap gap-1.5">
                     {entry.collocations.map((c) => (
                       <span
                         key={c}
                         lang="en"
-                        className="px-3 py-1 rounded-full text-xs bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 font-medium"
+                        className="px-2.5 py-1 rounded-lg text-xs bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-medium"
                       >
                         {c}
                       </span>
@@ -200,14 +200,14 @@ export function DeepWordCard({
 
         {entry.usage.length > 0 && (
           <section id="lookup-sec-exam" className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Dùng trong bài thi IELTS</h3>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-500">Dùng trong bài thi IELTS</h3>
             <div className="grid sm:grid-cols-3 gap-3">
               {entry.usage.map((u) => (
                 <div
                   key={u.part}
-                  className="card-inset p-4 space-y-2"
+                  className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-2 bg-neutral-50/50 dark:bg-neutral-950/40"
                 >
-                  <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-400">{PART_LABELS[u.part] ?? u.part}</p>
+                  <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400">{PART_LABELS[u.part] ?? u.part}</p>
                   {u.sentence ? (
                     <p lang="en" className="text-sm font-medium leading-relaxed">
                       {u.sentence}
@@ -215,7 +215,7 @@ export function DeepWordCard({
                   ) : (
                     <p className="text-xs italic text-neutral-400">Ít hợp với phần thi này</p>
                   )}
-                  {u.note && <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">{u.note}</p>}
+                  {u.note && <p className="text-xs text-neutral-500 leading-relaxed">{u.note}</p>}
                 </div>
               ))}
             </div>
@@ -224,18 +224,18 @@ export function DeepWordCard({
 
         {(entry.paraphrases.length > 0 || entry.antonyms.length > 0) && (
           <section id="lookup-sec-syn" className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Đồng nghĩa và trái nghĩa</h3>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-500">Đồng nghĩa và trái nghĩa</h3>
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="card-inset p-4 space-y-2.5">
+              <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-2.5">
                 <h4 className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Đồng nghĩa, dùng để paraphrase</h4>
                 {entry.paraphrases.length > 0 ? (
                   <ul className="space-y-2">
                     {entry.paraphrases.map((p) => (
                       <li key={p.phrase} className="text-xs space-y-0.5">
-                        <span lang="en" className="font-semibold text-sm text-neutral-900 dark:text-neutral-50">
+                        <span lang="en" className="font-semibold text-sm text-neutral-900 dark:text-white">
                           {p.phrase}
                         </span>
-                        {p.note && <p className="text-neutral-500 dark:text-neutral-400">{p.note}</p>}
+                        {p.note && <p className="text-neutral-500">{p.note}</p>}
                       </li>
                     ))}
                   </ul>
@@ -243,16 +243,16 @@ export function DeepWordCard({
                   <p className="text-xs text-neutral-400">Không có từ đồng nghĩa sát nghĩa.</p>
                 )}
               </div>
-              <div className="card-inset p-4 space-y-2.5">
+              <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-2.5">
                 <h4 className="text-xs font-semibold text-rose-600 dark:text-rose-400">Trái nghĩa</h4>
                 {entry.antonyms.length > 0 ? (
                   <ul className="space-y-2">
                     {entry.antonyms.map((a) => (
                       <li key={a.word} className="text-xs space-y-0.5">
-                        <span lang="en" className="font-semibold text-sm text-neutral-900 dark:text-neutral-50">
+                        <span lang="en" className="font-semibold text-sm text-neutral-900 dark:text-white">
                           {a.word}
                         </span>
-                        {a.note && <p className="text-neutral-500 dark:text-neutral-400">{a.note}</p>}
+                        {a.note && <p className="text-neutral-500">{a.note}</p>}
                       </li>
                     ))}
                   </ul>
@@ -266,12 +266,12 @@ export function DeepWordCard({
 
         {(entry.contexts.length > 0 || entry.topics.length > 0) && (
           <section id="lookup-sec-context" className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Dùng trong ngữ cảnh nào</h3>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-500">Dùng trong ngữ cảnh nào</h3>
             {entry.topics.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-neutral-500 dark:text-neutral-400">Chủ đề IELTS hay gặp:</span>
+                <span className="text-xs text-neutral-500">Chủ đề IELTS hay gặp:</span>
                 {entry.topics.map((tp) => (
-                  <span key={tp} className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-neutral-200/70 dark:bg-neutral-800">
+                  <span key={tp} className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-neutral-100 dark:bg-neutral-800">
                     {tp}
                   </span>
                 ))}
@@ -280,9 +280,9 @@ export function DeepWordCard({
             {entry.contexts.length > 0 && (
               <div className="grid sm:grid-cols-3 gap-3">
                 {entry.contexts.map((c) => (
-                  <div key={c.label} className="card-inset p-4 space-y-1.5">
-                    <p className="text-xs font-semibold">{c.label}</p>
-                    {c.note && <p className="text-xs text-neutral-500 dark:text-neutral-400">{c.note}</p>}
+                  <div key={c.label} className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-1.5">
+                    <p className="text-xs font-bold">{c.label}</p>
+                    {c.note && <p className="text-xs text-neutral-500">{c.note}</p>}
                     {c.example && (
                       <p lang="en" className="text-xs italic text-neutral-700 dark:text-neutral-300 pt-1">
                         &ldquo;{c.example}&rdquo;
@@ -297,10 +297,10 @@ export function DeepWordCard({
 
         {entry.mistakes.length > 0 && (
           <section id="lookup-sec-mistakes" className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Lỗi người Việt hay mắc</h3>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-500">Lỗi người Việt hay mắc</h3>
             <div className="space-y-3">
               {entry.mistakes.map((m) => (
-                <div key={m.wrong} className="card-inset p-4 space-y-1.5">
+                <div key={m.wrong} className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-1.5">
                   <p lang="en" className="text-sm text-rose-600 dark:text-rose-400 flex items-start gap-2">
                     <X className="w-4 h-4 shrink-0 mt-0.5" />
                     <s className="opacity-90">{m.wrong}</s>
@@ -309,7 +309,7 @@ export function DeepWordCard({
                     <Check className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{m.right}</span>
                   </p>
-                  {m.why && <p className="text-xs text-neutral-500 dark:text-neutral-400 pl-6">{m.why}</p>}
+                  {m.why && <p className="text-xs text-neutral-500 pl-6">{m.why}</p>}
                 </div>
               ))}
             </div>
@@ -318,14 +318,14 @@ export function DeepWordCard({
 
         {entry.samples.length > 0 && (
           <section id="lookup-sec-samples" className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Câu mẫu band cao</h3>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-500">Câu mẫu band cao</h3>
             <div className="space-y-3">
               {entry.samples.map((s) => (
-                <div key={s.sentence} className="card-inset p-4 space-y-1">
+                <div key={s.sentence} className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-1 bg-neutral-50/50 dark:bg-neutral-950/40">
                   <p lang="en" className="text-sm font-medium">
                     {s.sentence}
                   </p>
-                  {s.why && <p className="text-xs text-neutral-500 dark:text-neutral-400">{s.why}</p>}
+                  {s.why && <p className="text-xs text-neutral-500">{s.why}</p>}
                 </div>
               ))}
             </div>
@@ -334,8 +334,8 @@ export function DeepWordCard({
 
         {(entry.pronunciation.stress || entry.pronunciation.tips.length > 0) && (
           <section id="lookup-sec-sound" className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Phát âm cho người Việt</h3>
-            <div className="card-inset p-4 space-y-2.5">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-500">Phát âm cho người Việt</h3>
+            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-2.5">
               {entry.pronunciation.stress && <p className="text-sm font-medium">{entry.pronunciation.stress}</p>}
               {entry.pronunciation.tips.length > 0 && (
                 <ol className="list-decimal list-inside space-y-1 text-xs text-neutral-600 dark:text-neutral-300">
@@ -345,7 +345,7 @@ export function DeepWordCard({
                 </ol>
               )}
               {entry.pronunciation.practice && (
-                <p className="text-xs pt-1 text-neutral-500 dark:text-neutral-400">
+                <p className="text-xs pt-1 text-neutral-500">
                   <span className="font-semibold mr-1.5">Câu luyện:</span>
                   <q lang="en" className="text-neutral-800 dark:text-neutral-200 font-medium">
                     {entry.pronunciation.practice}
@@ -358,11 +358,11 @@ export function DeepWordCard({
 
         {entry.grammar.length > 0 && (
           <section id="lookup-sec-grammar" className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Ngữ pháp đi kèm</h3>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-neutral-500">Ngữ pháp đi kèm</h3>
             <div className="grid sm:grid-cols-2 gap-3">
               {entry.grammar.map((g) => (
-                <div key={g.pattern} className="card-inset p-4 space-y-1.5">
-                  <code lang="en" className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-400">
+                <div key={g.pattern} className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-1.5">
+                  <code lang="en" className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                     {g.pattern}
                   </code>
                   {g.example && (
@@ -370,14 +370,14 @@ export function DeepWordCard({
                       {g.example}
                     </p>
                   )}
-                  {g.note && <p className="text-xs text-neutral-500 dark:text-neutral-400">{g.note}</p>}
+                  {g.note && <p className="text-xs text-neutral-500">{g.note}</p>}
                 </div>
               ))}
             </div>
           </section>
         )}
 
-        <p className="text-[11px] text-neutral-400 pt-3 border-t border-neutral-200/70 dark:border-neutral-800">
+        <p className="text-[11px] text-neutral-400 pt-2 border-t border-neutral-100 dark:border-neutral-800">
           Nội dung do AI soạn để tự học, có thể có sai sót nhỏ. Khi cần chắc chắn, hãy đối chiếu với từ điển.
         </p>
       </div>

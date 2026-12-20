@@ -37,7 +37,7 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
   const [dark, setDark] = useState(() => {
     const saved = localStorage.getItem('echoline_theme');
     if (saved) return saved === 'dark';
-    return true; // DESIGN.md: dark-first
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
 
   const desktopNavRef = useRef<HTMLElement>(null);
@@ -85,13 +85,13 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-neutral-200/70 dark:border-neutral-900 bg-white/80 dark:bg-black/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-neutral-200/70 dark:border-neutral-800/70 bg-white/75 dark:bg-neutral-950/75 backdrop-blur-xl">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-2.5 group shrink-0 active:scale-95 transition-transform">
-            <span className="w-9 h-9 rounded-[20%] bg-spectrum text-white flex items-center justify-center transition-transform duration-200 group-hover:scale-105 group-hover:rotate-[-3deg]">
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center shadow-sm shadow-indigo-500/25 transition-transform duration-200 group-hover:scale-105 group-hover:rotate-[-3deg]">
               <Headphones className="w-4 h-4" />
             </span>
-            <span className="font-semibold tracking-[-0.022em] text-[17px] text-neutral-900 dark:text-neutral-50">
+            <span className="font-bold tracking-tight text-base text-neutral-900 dark:text-white">
               EchoLine
             </span>
           </Link>
@@ -99,15 +99,15 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
           <nav
             ref={desktopNavRef}
             aria-label="Điều hướng chính"
-            className="hidden md:flex relative items-center gap-0.5 p-1 rounded-full glass"
+            className="hidden md:flex relative items-center gap-0.5 p-1 rounded-full bg-neutral-100/90 dark:bg-neutral-900/90 border border-neutral-200/80 dark:border-neutral-800/80 shadow-sm"
           >
             {desktopPill.ready && (
               <span
                 aria-hidden="true"
                 className={`spring-pill absolute top-1 bottom-1 left-0 rounded-full pointer-events-none ${
                   isReviewActive
-                    ? 'bg-indigo-600'
-                    : 'bg-white dark:bg-neutral-800'
+                    ? 'bg-indigo-600 shadow-md shadow-indigo-500/35'
+                    : 'bg-white dark:bg-neutral-800 shadow-sm ring-1 ring-black/5 dark:ring-white/10'
                 }`}
                 style={{
                   transform: `translate3d(${desktopPill.left}px, 0, 0)`,
@@ -127,14 +127,14 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
                   ref={(el) => {
                     desktopItemRefs.current[to] = el;
                   }}
-                  className={`relative z-10 px-3.5 py-1.5 rounded-full text-[13px] font-normal tracking-[-0.01em] whitespace-nowrap flex items-center gap-1.5 transition-colors duration-200 active:scale-[0.96] ${
+                  className={`relative z-10 px-3.5 py-1.5 rounded-full text-sm font-medium whitespace-nowrap flex items-center gap-1.5 transition-colors duration-200 active:scale-[0.96] ${
                     active
                       ? isReview
                         ? 'text-white'
                         : 'text-neutral-950 dark:text-white'
                       : isReview
-                        ? 'text-indigo-700 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300'
-                        : 'text-neutral-600 dark:text-white/80 hover:text-neutral-900 dark:hover:text-white'
+                        ? 'text-indigo-700 dark:text-indigo-300 hover:text-indigo-800 dark:hover:text-indigo-200'
+                        : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
                   }`}
                 >
                   <Icon className={`w-4 h-4 shrink-0 transition-transform duration-200 ${active ? 'scale-105' : ''}`} />
@@ -165,9 +165,9 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
                 type="button"
                 onClick={onLogout}
                 title={`Đang đăng nhập: ${user.username} (Bấm để đăng xuất)`}
-                className="btn-ghost pl-1.5 pr-2.5 py-1 text-xs"
+                className="pl-1.5 pr-2.5 py-1 rounded-full border border-neutral-200 dark:border-neutral-800 bg-white/70 dark:bg-neutral-900/70 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 transition-all active:scale-95"
               >
-                <span className="w-6 h-6 rounded-full bg-neutral-700 text-white text-[11px] font-semibold flex items-center justify-center shrink-0">
+                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {userInitial}
                 </span>
                 <span className="max-w-[90px] truncate hidden sm:inline">{user.username}</span>
@@ -178,7 +178,7 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
                 <button
                   type="button"
                   onClick={onOpenAuth}
-                  className="btn-primary px-3.5 py-1.5 text-xs"
+                  className="px-3.5 py-1.5 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-all active:scale-95"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   <span>Đăng nhập</span>
@@ -192,7 +192,7 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
                 onClick={onOpenSettings}
                 aria-label="Cài đặt"
                 title="Cài đặt API Key"
-                className="btn-icon"
+                className="p-2 rounded-full text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-white transition-all active:scale-90"
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -202,7 +202,7 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
               type="button"
               onClick={() => setDark((d) => !d)}
               aria-label={dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-              className="btn-icon"
+              className="p-2 rounded-full text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-white transition-all active:scale-90"
             >
               {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -212,16 +212,16 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
 
       <nav
         aria-label="Điều hướng di động"
-        className="md:hidden fixed bottom-3 left-3 right-3 z-40 rounded-[36px] glass p-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+        className="md:hidden fixed bottom-3 left-3 right-3 z-40 rounded-2xl border border-neutral-200/80 dark:border-neutral-800/80 bg-white/90 dark:bg-neutral-900/90 backdrop-blur-xl shadow-2xl shadow-black/15 dark:shadow-black/50 p-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
       >
         <div className="relative grid grid-cols-5">
           {activeIdx >= 0 && (
             <span
               aria-hidden="true"
-              className={`spring-pill absolute inset-y-0 left-0 w-1/5 rounded-[30px] pointer-events-none ${
+              className={`spring-pill absolute inset-y-0 left-0 w-1/5 rounded-xl pointer-events-none ${
                 isReviewActive
-                  ? 'bg-indigo-600'
-                  : 'bg-neutral-900 dark:bg-white/15'
+                  ? 'bg-indigo-600 shadow-md shadow-indigo-500/35'
+                  : 'bg-neutral-900 dark:bg-white shadow-sm'
               }`}
               style={{ transform: `translate3d(${activeIdx * 100}%, 0, 0)` }}
             />
@@ -235,14 +235,14 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
               <Link
                 key={to}
                 to={to}
-                className={`relative z-10 min-h-[52px] rounded-[30px] flex flex-col items-center justify-center gap-1 px-1 transition-colors duration-200 active:scale-95 ${
+                className={`relative z-10 min-h-[52px] rounded-xl flex flex-col items-center justify-center gap-1 px-1 transition-colors duration-200 active:scale-95 ${
                   active
                     ? isReview
                       ? 'text-white'
-                      : 'text-white'
+                      : 'text-white dark:text-neutral-950'
                     : isReview
-                      ? 'text-indigo-700 dark:text-indigo-400'
-                      : 'text-neutral-600 dark:text-white/70'
+                      ? 'text-indigo-700 dark:text-indigo-300'
+                      : 'text-neutral-600 dark:text-neutral-400'
                 }`}
               >
                 <Icon className={`w-4 h-4 shrink-0 transition-transform duration-200 ${active ? 'scale-110 -translate-y-0.5' : ''}`} />
@@ -251,7 +251,7 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
                 </span>
                 {isReview && typeof reviewCount === 'number' && reviewCount > 0 && (
                   <span
-                    className={`absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold tabular-nums flex items-center justify-center leading-none transition-colors duration-200 ${
+                    className={`absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold tabular-nums flex items-center justify-center leading-none transition-colors duration-200 ${
                       active ? 'bg-indigo-800 text-white' : 'bg-indigo-600 text-white'
                     }`}
                   >

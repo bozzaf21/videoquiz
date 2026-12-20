@@ -280,24 +280,24 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
   if (items.length === 0) {
     return (
-      <main className="max-w-xl mx-auto px-4 py-16 text-center space-y-5">
-        <div className="w-14 h-14 rounded-[20%] bg-indigo-500/15 text-indigo-400 flex items-center justify-center mx-auto">
+      <main className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
+        <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
           <Sparkles className="w-6 h-6" />
         </div>
-        <h1 className="section-title">Hôm nay chưa có từ nào cần ôn</h1>
-        <p className="body-copy">
+        <h1 className="text-xl font-bold tracking-tight">Hôm nay chưa có từ nào cần ôn</h1>
+        <p className="text-sm text-neutral-500 dark:text-neutral-400">
           Hãy xem video và bấm lưu thêm từ vựng mới trên phụ đề, hoặc quay lại sau khi đến lịch ôn tập.
         </p>
-        <div className="pt-2 flex justify-center gap-2.5">
+        <div className="pt-2 flex justify-center gap-2">
           <Link
             to="/"
-            className="btn-primary px-5 py-2.5"
+            className="px-4 py-2 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-sm font-medium"
           >
             Về thư viện video
           </Link>
           <Link
             to="/vocab"
-            className="btn-secondary px-5 py-2.5"
+            className="px-4 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 text-sm font-medium"
           >
             Xem sổ từ
           </Link>
@@ -312,45 +312,45 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
     return (
       <main className="max-w-xl mx-auto px-4 py-14 text-center space-y-6">
-        <div className="w-14 h-14 rounded-[20%] bg-emerald-500/15 text-emerald-500 flex items-center justify-center mx-auto">
+        <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
           <CheckCircle2 className="w-7 h-7" />
         </div>
-        <div className="space-y-1.5">
-          <h1 className="section-title">Hoàn thành phiên ôn tập!</h1>
-          <p className="body-copy">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight">Hoàn thành phiên ôn tập!</h1>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">
             Bạn vừa ôn xong {results.length} từ theo lịch Spaced Repetition.
           </p>
         </div>
 
         <div className="grid grid-cols-3 gap-3 text-center">
-          <div className="card p-5">
-            <div className="text-2xl font-semibold tabular-nums">{results.length}</div>
-            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Tổng thẻ</div>
+          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4">
+            <div className="text-2xl font-bold tabular-nums">{results.length}</div>
+            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Tổng thẻ</div>
           </div>
-          <div className="card p-5">
-            <div className="text-2xl font-semibold text-emerald-500 tabular-nums">
+          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4">
+            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
               {goodCount}
             </div>
-            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Nhớ tốt</div>
+            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Nhớ tốt</div>
           </div>
-          <div className="card p-5">
-            <div className="text-2xl font-semibold text-rose-500 tabular-nums">{againCount}</div>
-            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Cần ôn lại</div>
+          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-4">
+            <div className="text-2xl font-bold text-rose-500 tabular-nums">{againCount}</div>
+            <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Cần ôn lại</div>
           </div>
         </div>
 
-        <div className="flex justify-center gap-2.5">
+        <div className="flex justify-center gap-2">
           <button
             type="button"
             onClick={loadSession}
-            className="btn-primary px-5 py-2.5"
+            className="px-4 py-2.5 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-sm font-medium flex items-center gap-1.5"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Ôn thêm lượt mới</span>
           </button>
           <Link
             to="/vocab"
-            className="btn-secondary px-5 py-2.5"
+            className="px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 text-sm font-medium"
           >
             Về sổ từ vựng
           </Link>
@@ -390,17 +390,17 @@ export function Review({ onVocabChanged }: ReviewProps) {
       </div>
 
       {/* Main Card */}
-      <div className="card p-7 md:p-9 space-y-6">
+      <div className="rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 md:p-8 shadow-sm space-y-6">
         {/* Front */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between">
             <button
               type="button"
               onClick={() => {
                 if (!flipped) setReplays((r) => r + 1);
                 speak(current);
               }}
-              className="btn-secondary px-4 py-2 text-sm"
+              className="px-3.5 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-sm font-medium flex items-center gap-2 transition-colors"
             >
               <Volume2 className="w-4 h-4" />
               <span>Nghe phát âm{replays > 0 ? ` (${replays})` : ''}</span>
@@ -413,7 +413,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
                   if (!flipped) setReplays((r) => r + 1);
                   playContextClip(current);
                 }}
-                className="btn-ghost px-3.5 py-2 text-xs"
+                className="px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-medium flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300 transition-colors"
               >
                 <Film className="w-3.5 h-3.5" />
                 <span>Xem đoạn video</span>
@@ -422,7 +422,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
           </div>
 
           {clozeSentence ? (
-            <p className="text-lg md:text-xl leading-relaxed font-medium text-neutral-800 dark:text-neutral-100 text-pretty">
+            <p className="text-lg md:text-xl leading-relaxed font-medium text-neutral-800 dark:text-neutral-200 text-pretty">
               “{clozeSentence}”
             </p>
           ) : (
@@ -453,20 +453,20 @@ export function Review({ onVocabChanged }: ReviewProps) {
                     setDictInput(e.target.value);
                   }}
                   placeholder="Gõ từ bạn nghe được..."
-                  className="input flex-1 min-w-[180px] text-base"
+                  className="flex-1 min-w-[180px] rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 px-4 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
                   type="button"
                   onClick={handleHint}
                   title="Hiện thêm 1 chữ cái đầu"
-                  className="btn-secondary px-4 py-2.5 text-xs"
+                  className="px-3 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1"
                 >
                   <Lightbulb className="w-3.5 h-3.5" />
                   <span>Gợi ý{hintsUsed > 0 ? ` (${hintsUsed})` : ''}</span>
                 </button>
                 <button
                   type="submit"
-                  className="btn-primary px-5 py-2.5 text-sm"
+                  className="px-4 py-2.5 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-sm font-medium flex items-center gap-1.5"
                 >
                   <Keyboard className="w-4 h-4" />
                   <span>Kiểm tra</span>
@@ -475,7 +475,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
               <button
                 type="button"
                 onClick={() => handleCheckDictation(true)}
-                className="link text-xs font-normal flex items-center gap-1 pl-2"
+                className="text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200 flex items-center gap-1 transition-colors"
               >
                 <Eye className="w-3.5 h-3.5" />
                 <span>Không nhớ, hiện đáp án</span>
@@ -486,9 +486,9 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
         {/* Back / Answer */}
         {flipped && (
-          <div className="pt-5 border-t border-neutral-200/70 dark:border-neutral-800 space-y-4 animate-in fade-in">
+          <div className="pt-5 border-t border-neutral-200 dark:border-neutral-800 space-y-4 animate-in fade-in">
             <div className="flex flex-wrap items-baseline gap-2.5">
-              <h2 className="section-title">{current.word}</h2>
+              <h2 className="text-2xl font-bold tracking-tight">{current.word}</h2>
               {current.phonetic && (
                 <span className="text-sm font-mono text-neutral-400">{current.phonetic}</span>
               )}
@@ -500,7 +500,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
               <button
                 type="button"
                 onClick={() => void openDetailModal(current.word)}
-                className="btn-secondary px-3 py-1 text-xs text-indigo-700 dark:text-indigo-400"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>Xem chi tiết</span>
@@ -509,8 +509,8 @@ export function Review({ onVocabChanged }: ReviewProps) {
                 <span
                   className={`ml-auto text-xs font-semibold px-2.5 py-0.5 rounded-full ${
                     dictChecked === 'correct'
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
                   }`}
                 >
                   {dictChecked === 'correct' ? 'Gõ chính xác!' : `Bạn gõ: "${dictInput || 'trống'}"`}
@@ -519,7 +519,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
             </div>
 
             {current.vi_meaning && (
-              <div className="px-4 py-3 rounded-2xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-base font-medium">
+              <div className="px-3.5 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-base font-medium">
                 {current.vi_meaning}
               </div>
             )}
@@ -534,7 +534,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
               <div className="space-y-1">
                 <p className="text-sm italic text-neutral-500 dark:text-neutral-400 text-pretty">“{current.example_sentence}”</p>
                 {sentenceTrans && (
-                  <p className="text-xs text-indigo-700 dark:text-indigo-400">{sentenceTrans}</p>
+                  <p className="text-xs text-indigo-600 dark:text-indigo-300">{sentenceTrans}</p>
                 )}
               </div>
             )}
@@ -550,9 +550,9 @@ export function Review({ onVocabChanged }: ReviewProps) {
             )}
 
             {grade && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl card-inset text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800/70 text-xs">
                 <span className="text-neutral-600 dark:text-neutral-300">
-                  Đề xuất tự động: <strong className="text-indigo-700 dark:text-indigo-400">{grade.label}</strong>
+                  Đề xuất tự động: <strong className="text-indigo-600 dark:text-indigo-400">{grade.label}</strong>
                   {' • '}
                   {Math.round(grade.accuracy * 100)}% • {replays} lần nghe
                   {hintsUsed > 0 ? ` • ${hintsUsed} gợi ý` : ''}
@@ -561,7 +561,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
                 <button
                   type="button"
                   onClick={handleRetryTypo}
-                  className="link font-normal"
+                  className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
                 >
                   Gõ nhầm (Thử lại)
                 </button>
@@ -574,7 +574,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleRate('again')}
-                className={`py-2.5 px-3 rounded-2xl bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/25 text-xs sm:text-sm font-medium transition-colors ${
+                className={`py-2.5 px-3 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-xs sm:text-sm font-medium transition-colors ${
                   grade?.rating === 'again' ? 'ring-2 ring-rose-500' : ''
                 }`}
               >
@@ -586,7 +586,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleRate('hard')}
-                className={`py-2.5 px-3 rounded-2xl bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 text-xs sm:text-sm font-medium transition-colors ${
+                className={`py-2.5 px-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60 text-xs sm:text-sm font-medium transition-colors ${
                   grade?.rating === 'hard' ? 'ring-2 ring-amber-500' : ''
                 }`}
               >
@@ -598,7 +598,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleRate('good')}
-                className={`py-2.5 px-3 rounded-2xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 text-xs sm:text-sm font-medium transition-colors ${
+                className={`py-2.5 px-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-xs sm:text-sm font-medium transition-colors ${
                   grade?.rating === 'good' ? 'ring-2 ring-emerald-500' : ''
                 }`}
               >
@@ -610,7 +610,7 @@ export function Review({ onVocabChanged }: ReviewProps) {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleRate('easy')}
-                className={`py-2.5 px-3 rounded-2xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25 text-xs sm:text-sm font-medium transition-colors ${
+                className={`py-2.5 px-3 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/60 text-xs sm:text-sm font-medium transition-colors ${
                   grade?.rating === 'easy' ? 'ring-2 ring-indigo-500' : ''
                 }`}
               >
@@ -628,42 +628,42 @@ export function Review({ onVocabChanged }: ReviewProps) {
 
       {detailOpen && current && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
           onClick={() => setDetailOpen(false)}
         >
           <div
-            className="relative w-full max-w-3xl max-h-[88vh] flex flex-col card overflow-hidden"
+            className="relative w-full max-w-3xl max-h-[88vh] flex flex-col rounded-3xl overflow-hidden shadow-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => setDetailOpen(false)}
               aria-label="Đóng chi tiết"
-              className="absolute top-4 right-4 z-20 p-2 rounded-full bg-[rgba(66,66,69,0.72)] backdrop-blur-md text-white hover:bg-neutral-700 transition-colors"
+              className="absolute top-4 right-4 z-20 p-2 rounded-full bg-neutral-800/80 text-white hover:bg-neutral-700 border border-white/15 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
             <div className="overflow-y-auto flex-1">
               {detailLoading && (
-                <div className="p-7 space-y-4 animate-pulse">
-                  <div className="h-7 w-44 rounded-full bg-neutral-200 dark:bg-neutral-800" />
-                  <div className="h-4 w-72 rounded-full bg-neutral-200 dark:bg-neutral-800" />
+                <div className="p-6 space-y-4 animate-pulse">
+                  <div className="h-7 w-44 rounded-lg bg-neutral-200 dark:bg-neutral-800" />
+                  <div className="h-4 w-72 rounded bg-neutral-200 dark:bg-neutral-800" />
                   <div className="grid sm:grid-cols-3 gap-3 pt-2">
-                    <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
-                    <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
-                    <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
+                    <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+                    <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+                    <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
                   </div>
                 </div>
               )}
 
               {!detailLoading && detailError && (
-                <div className="p-7 space-y-3">
+                <div className="p-6 space-y-3">
                   <p className="text-sm text-rose-600 dark:text-rose-400">{detailError}</p>
                   <button
                     type="button"
                     onClick={() => void openDetailModal(current.word)}
-                    className="px-4 py-2 rounded-full bg-rose-600 text-white text-xs font-medium hover:bg-rose-700"
+                    className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
                   >
                     Thử lại
                   </button>

@@ -137,7 +137,7 @@ export function App() {
           onOpenSettings={() => setSettingsOpen(true)}
         />
         {updateInfo && (
-          <div className="bg-neutral-900 dark:bg-neutral-900 border-b border-neutral-800 text-neutral-50 text-sm px-4 py-2.5 flex flex-wrap items-center justify-center gap-3">
+          <div className="bg-indigo-600 text-white text-xs px-4 py-2 flex flex-wrap items-center justify-center gap-3">
             <span>
               Đã có phiên bản mới <strong>v{updateInfo.latestVersion}</strong> (hiện tại v{updateInfo.currentVersion}).
             </span>
@@ -145,11 +145,11 @@ export function App() {
               type="button"
               onClick={handleApplyUpdate}
               disabled={updating}
-              className="btn-primary px-3.5 py-1 text-xs"
+              className="px-2.5 py-1 rounded-md bg-white text-indigo-700 font-semibold hover:opacity-90 disabled:opacity-60"
             >
               {updating ? 'Đang cập nhật...' : 'Cập nhật ngay'}
             </button>
-            {updateError && <span className="text-rose-400">{updateError}</span>}
+            {updateError && <span className="text-red-200">{updateError}</span>}
           </div>
         )}
         <div className="flex-1 pb-24 md:pb-8">

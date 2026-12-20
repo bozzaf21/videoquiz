@@ -246,7 +246,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
               setCurrentEntry(null);
               setDetailError('');
             }}
-            className="btn-secondary px-4 py-1.5 text-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Quay lại kho từ</span>
@@ -258,7 +258,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                 type="button"
                 disabled={sessionIdx === 0}
                 onClick={() => setSessionIdx((i) => Math.max(0, i - 1))}
-                className="btn-icon p-2 bg-neutral-200/70 dark:bg-neutral-900 disabled:opacity-30"
+                className="p-2 rounded-xl border border-neutral-200 dark:border-neutral-800 disabled:opacity-30 hover:bg-neutral-100 dark:hover:bg-neutral-800"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -269,7 +269,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                 type="button"
                 disabled={sessionIdx >= sessionWords.length - 1}
                 onClick={() => setSessionIdx((i) => Math.min(sessionWords.length - 1, i + 1))}
-                className="btn-primary px-4 py-1.5 text-xs"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium disabled:opacity-30"
               >
                 <span>Tiếp theo</span>
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -279,27 +279,27 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
         </div>
 
         {detailLoading && (
-          <div className="card p-7 space-y-4 animate-pulse">
+          <div className="rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 space-y-4 animate-pulse">
             <div className="flex items-center gap-3">
-              <div className="h-8 w-44 rounded-full bg-neutral-200 dark:bg-neutral-800" />
+              <div className="h-8 w-44 rounded-lg bg-neutral-200 dark:bg-neutral-800" />
               <span className="text-xs text-neutral-400">Đang soạn thẻ từ &ldquo;{activeWordItem.word}&rdquo;...</span>
             </div>
-            <div className="h-4 w-72 rounded-full bg-neutral-200 dark:bg-neutral-800" />
+            <div className="h-4 w-72 rounded bg-neutral-200 dark:bg-neutral-800" />
             <div className="grid sm:grid-cols-3 gap-3 pt-2">
-              <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
-              <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
-              <div className="h-24 rounded-2xl bg-neutral-200/70 dark:bg-neutral-800/70" />
+              <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+              <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
+              <div className="h-24 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70" />
             </div>
           </div>
         )}
 
         {!detailLoading && detailError && (
-          <div className="card bg-rose-500/10 p-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-rose-600 dark:text-rose-400">{detailError}</p>
+          <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-rose-700 dark:text-rose-300">{detailError}</p>
             <button
               type="button"
               onClick={() => void fetchWordDetail(activeWordItem.word, false)}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-rose-600 text-white text-xs font-medium hover:bg-rose-700"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Thử lại</span>
@@ -339,23 +339,23 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                 setTier(t.key);
                 setLevel('ALL');
               }}
-              className={`text-left rounded-3xl p-5 space-y-2.5 transition-colors ${
+              className={`text-left rounded-2xl border p-4 space-y-2 transition-colors ${
                 active
-                  ? 'bg-white dark:bg-neutral-900 ring-1 ring-indigo-600/60'
-                  : 'bg-neutral-100/80 dark:bg-neutral-900/50 hover:bg-neutral-200/70 dark:hover:bg-neutral-900'
+                  ? 'border-neutral-900 dark:border-white bg-white dark:bg-neutral-900 shadow-sm'
+                  : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-950/40 hover:border-neutral-400 dark:hover:border-neutral-600'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-sm flex items-center gap-1.5">
-                  <Layers className="w-4 h-4 text-indigo-400" />
+                  <Layers className="w-4 h-4 text-indigo-500" />
                   {t.label}
                 </span>
                 <span className="text-xs font-mono text-neutral-500 dark:text-neutral-400 tabular-nums">
                   {tDone} / {tTotal} từ
                 </span>
               </div>
-              <div className="h-1 rounded-full bg-neutral-200/80 dark:bg-neutral-800 overflow-hidden">
-                <div className="h-full bg-indigo-600 rounded-full transition-all" style={{ width: `${pct}%` }} />
+              <div className="h-1.5 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
+                <div className="h-full bg-indigo-500 rounded-full transition-all" style={{ width: `${pct}%` }} />
               </div>
             </button>
           );
@@ -370,10 +370,10 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
               key={lv}
               type="button"
               onClick={() => setLevel(lv)}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                 level === lv
-                  ? 'bg-neutral-900 text-white dark:bg-white dark:text-black'
-                  : 'btn-secondary px-3 py-1 text-xs'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300'
               }`}
             >
               {lv === 'ALL' ? 'Mọi cấp' : lv}
@@ -392,10 +392,10 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                   setShowList(true);
                 }
               }}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                 showList && status === s.key
-                  ? 'bg-neutral-900 text-white dark:bg-white dark:text-black'
-                  : 'btn-secondary px-3 py-1 text-xs'
+                  ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
+                  : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400'
               }`}
             >
               {s.label}
@@ -405,16 +405,16 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[10rem] basis-full sm:basis-44">
-            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm từ..."
-              className="input pl-9 pr-3 py-1.5 text-xs"
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
-          <label className="inline-flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-300 bg-neutral-200/70 dark:bg-neutral-800 rounded-full px-3.5 py-1.5 shrink-0">
+          <label className="inline-flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-xl px-2.5 py-1.5 shrink-0">
             <span>Mục tiêu:</span>
             <select
               value={daily.limit}
@@ -434,7 +434,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
             onClick={handleStart15}
             disabled={startingSession || daily.remaining <= 0}
             title={daily.remaining <= 0 ? 'Đã đủ mục tiêu hôm nay — sang ngày mai sẽ tự reset' : undefined}
-            className="btn-primary px-4 py-1.5 text-xs shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50 shrink-0"
           >
             {startingSession ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
             <span>
@@ -450,14 +450,14 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
 
       {/* Word grid (shown when searching or after clicking a status filter) */}
       {!search.trim() && !showList ? (
-        <div className="card border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
+        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
           Nhập từ vào ô tìm kiếm, chọn trạng thái (<span className="font-medium">Tất cả / Chưa học / Đang học / Đã thuộc</span>) để xem danh sách, hoặc bấm{' '}
           <span className="font-semibold text-neutral-700 dark:text-neutral-300">Học từ mới</span> ở trên.
         </div>
       ) : loading ? (
         <p className="text-sm text-neutral-500 dark:text-neutral-400 py-8">Đang tải danh sách từ...</p>
       ) : items.length === 0 ? (
-        <div className="card border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
+        <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
           Không tìm thấy từ nào phù hợp bộ lọc.
         </div>
       ) : (
@@ -475,20 +475,20 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                     setSessionWords([w]);
                     setSessionIdx(0);
                   }}
-                  className="text-left card p-4 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors flex items-center justify-between gap-2"
+                  className="text-left rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-3.5 hover:border-indigo-400 dark:hover:border-indigo-600 transition-colors flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span lang="en" className="font-semibold text-sm truncate">
                         {w.word}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-400">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                         {w.level}
                       </span>
                     </div>
                     {w.pos && <p className="text-[11px] text-neutral-400 truncate mt-0.5">{w.pos}</p>}
                   </div>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${b.cls}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${b.cls}`}>
                     {b.label}
                   </span>
                 </button>
@@ -502,7 +502,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                 type="button"
                 onClick={loadMore}
                 disabled={loadingMore}
-                className="btn-secondary px-5 py-2 text-xs"
+                className="px-5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-50"
               >
                 {loadingMore ? 'Đang tải...' : 'Tải thêm 25 từ'}
               </button>
