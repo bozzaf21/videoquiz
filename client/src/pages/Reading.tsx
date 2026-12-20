@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpenText, Loader2, Pause, Play, Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
+import { ArrowLeft, BookOpenText, Loader2, Pause, Play, Plus, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { api, type ReadingArticle } from '../lib/api';
 import { ClickableSubtitle } from '../components/ClickableSubtitle';
 import { WordPopover } from '../components/WordPopover';
@@ -11,6 +11,7 @@ interface ReadingProps {
 export function Reading({ onVocabChanged }: ReadingProps) {
   const [articles, setArticles] = useState<ReadingArticle[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
+  const [mobileDetail, setMobileDetail] = useState(false);
   const [savedWords, setSavedWords] = useState<Set<string>>(new Set());
   const [lookup, setLookup] = useState<{ word: string; sentence: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,6 +49,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       const res = await api.generateReading(genLevel);
       setArticles((prev) => [res.item, ...prev]);
       setActiveId(res.item.id);
+      setMobileDetail(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không tạo được bài đọc.');
     } finally {
@@ -67,6 +69,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       });
       setArticles((prev) => [res.item, ...prev]);
       setActiveId(res.item.id);
+      setMobileDetail(true);
       setTitle('');
       setContent('');
       setShowAdd(false);
@@ -83,7 +86,10 @@ export function Reading({ onVocabChanged }: ReadingProps) {
     }
     setArticles((prev) => {
       const next = prev.filter((a) => a.id !== id);
-      if (activeId === id) setActiveId(next[0]?.id ?? null);
+      if (activeId === id) {
+        setActiveId(next[0]?.id ?? null);
+        setMobileDetail(false);
+      }
       return next;
     });
   };
@@ -274,12 +280,19 @@ export function Reading({ onVocabChanged }: ReadingProps) {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="lg:col-span-4 space-y-2">
+        <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5 items-start">
+          <div
+            className={`space-y-2 lg:max-h-[calc(100vh-220px)] lg:overflow-y-auto lg:pr-1 ${
+              mobileDetail && active ? 'hidden lg:block' : ''
+            }`}
+          >
             {articles.map((a) => (
               <div
                 key={a.id}
-                onClick={() => setActiveId(a.id)}
+                onClick={() => {
+                  setActiveId(a.id);
+                  setMobileDetail(true);
+                }}
                 className={`p-3.5 rounded-2xl border cursor-pointer transition-colors flex items-start justify-between gap-2 ${
                   a.id === activeId
                     ? 'border-neutral-900 dark:border-white bg-white dark:bg-neutral-900'
@@ -293,7 +306,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                     </span>
                     <h2 className="text-sm font-semibold truncate">{a.title}</h2>
                   </div>
-                  <p className="text-xs text-neutral-500 line-clamp-1 mt-1">{a.content}</p>
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 line-clamp-1 mt-1">{a.content}</p>
                 </div>
                 <button
                   type="button"
@@ -311,7 +324,20 @@ export function Reading({ onVocabChanged }: ReadingProps) {
           </div>
 
           {active && (
-            <article className="lg:col-span-8 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 space-y-4">
+            <article
+              className={`rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 sm:p-6 space-y-4 ${
+                mobileDetail ? '' : 'hidden lg:block'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setMobileDetail(false)}
+                className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Danh sách bài đọc</span>
+              </button>
+
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 dark:border-neutral-800 pb-3">
                 <h2 className="text-lg font-bold">{active.title}</h2>
                 <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
