@@ -5,5 +5,13 @@ server/data/
 server/.env
 client/.env
 .env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+reading_audio/
 portable-web/target/
 graphify-out/
+FEATURE_MAP.md
+
