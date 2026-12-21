@@ -14,11 +14,25 @@ export interface EffortProgress {
 export interface PlacementStatus {
   anchor_cefr: CefrLevel | null;
   anchor_theta: number | null;
+  effective_sigma?: number;
+  is_stale?: boolean;
   passive_theta: number;
   passive_confidence: number;
   trigger: PlacementTrigger;
   days_since_last: number | null;
   effort_progress?: EffortProgress | null;
+}
+
+export interface MicroProbeSubmitPayload {
+  question_id: number;
+  answer: string;
+  time_ms: number;
+}
+
+export interface MicroProbeSubmitResponse {
+  is_correct: boolean;
+  explanation?: string;
+  correct_answer?: string;
 }
 
 export interface PlacementSnoozeResponse {
@@ -150,4 +164,17 @@ export const placementApi = {
     if (Array.isArray(res)) return res;
     return res.items ?? res.history ?? [];
   },
+  getMicroProbe: async (): Promise<PlacementQuestion | null> => {
+    const res = await request<PlacementQuestion | { question: PlacementQuestion | null } | null>(
+      '/api/placement/micro-probe'
+    );
+    if (!res) return null;
+    if ('question' in res) return res.question ?? null;
+    return res;
+  },
+  submitMicroProbe: (payload: MicroProbeSubmitPayload) =>
+    request<MicroProbeSubmitResponse>('/api/placement/micro-probe', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

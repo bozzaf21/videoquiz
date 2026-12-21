@@ -15,9 +15,18 @@ pub fn grid_theta(k: usize) -> f64 {
 
 /// Returns `(normalized_grid, mu_0, sigma_0)` using the warm-start prior.
 pub fn init_prior(passive_theta: f64, confidence: f64) -> ([f64; GRID_LEN], f64, f64) {
+    init_prior_with_sigma(passive_theta, confidence, 0.0)
+}
+
+/// Returns `(normalized_grid, mu_0, sigma_0)` widening the prior when `effective_sigma` is larger.
+pub fn init_prior_with_sigma(
+    passive_theta: f64,
+    confidence: f64,
+    effective_sigma: f64,
+) -> ([f64; GRID_LEN], f64, f64) {
     let c = confidence.clamp(0.0, 1.0);
     let mu_0 = if c == 0.0 { 2.0 } else { passive_theta.clamp(0.5, 6.5) };
-    let sigma_0 = (2.0 - 1.1 * c).max(0.1);
+    let sigma_0 = effective_sigma.max(2.0 - 1.1 * c).max(0.1);
 
     let mut grid = [0.0f64; GRID_LEN];
     let denom = 2.0 * sigma_0 * sigma_0;
@@ -259,5 +268,19 @@ mod tests {
         assert!((sum - 1.0).abs() < 1e-9);
         assert_eq!(mu0, 2.0);
         assert!((sigma0 - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_init_prior_with_sigma_widens_prior() {
+        let (narrow_grid, narrow_mu, narrow_sigma0) = init_prior(3.0, 1.0);
+        let (wide_grid, wide_mu, wide_sigma0) = init_prior_with_sigma(3.0, 1.0, 1.5);
+        assert!((narrow_mu - wide_mu).abs() < 1e-9);
+        assert!((narrow_sigma0 - 0.9).abs() < 1e-9);
+        assert!((wide_sigma0 - 1.5).abs() < 1e-9);
+        let (_, narrow_post_sigma) = mean_and_sigma(&narrow_grid);
+        let (_, wide_post_sigma) = mean_and_sigma(&wide_grid);
+        assert!(wide_post_sigma > narrow_post_sigma);
+        let sum: f64 = wide_grid.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-9);
     }
 }

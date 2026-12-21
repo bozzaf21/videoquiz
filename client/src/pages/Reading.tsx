@@ -4,6 +4,7 @@ import { ArrowLeft, BookOpenText, Loader2, Moon, Pause, Play, Plus, Repeat, Spar
 import { api, type ReadingArticle } from '../lib/api';
 import { ClickableSubtitle } from '../components/ClickableSubtitle';
 import { WordPopover } from '../components/WordPopover';
+import { MicroProbeCard } from '../components/MicroProbeCard';
 
 interface ReadingProps {
   onVocabChanged: () => void;
@@ -527,6 +528,8 @@ export function Reading({ onVocabChanged }: ReadingProps) {
           )}
         </div>
       )}
+
+      <MicroProbeCard />
 
       {lookup && (
         <WordPopover

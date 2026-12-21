@@ -157,7 +157,7 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
         );
         CREATE TABLE IF NOT EXISTS placement_answers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id INTEGER NOT NULL,
+            session_id INTEGER,
             user_id TEXT NOT NULL,
             question_id INTEGER NOT NULL,
             skill TEXT NOT NULL,
@@ -173,10 +173,13 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
         CREATE TABLE IF NOT EXISTS user_cefr_profile (
             user_id TEXT PRIMARY KEY,
             anchor_theta REAL,
+            anchor_sigma REAL NOT NULL DEFAULT 0.35,
             anchor_cefr TEXT,
             anchor_at INTEGER,
             passive_theta REAL NOT NULL DEFAULT 2.0,
             passive_confidence REAL NOT NULL DEFAULT 0.0,
+            grammar_probe_theta REAL,
+            last_probe_at INTEGER NOT NULL DEFAULT 0,
             anchor_vocab_snapshot INTEGER NOT NULL DEFAULT 0,
             anchor_segment_snapshot INTEGER NOT NULL DEFAULT 0,
             anchor_reading_snapshot INTEGER NOT NULL DEFAULT 0,
@@ -188,6 +191,24 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
 
     let _ = conn.execute("ALTER TABLE vocab_items ADD COLUMN source TEXT NOT NULL DEFAULT 'video'", []);
     let _ = conn.execute("ALTER TABLE users ADD COLUMN daily_word_limit INTEGER NOT NULL DEFAULT 15", []);
+    let existing_cefr_cols: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(user_cefr_profile)")?;
+        stmt.query_map([], |r| r.get::<_, String>(1))?
+            .filter_map(Result::ok)
+            .collect()
+    };
+    for (col, def) in [
+        ("anchor_sigma", "REAL NOT NULL DEFAULT 0.35"),
+        ("grammar_probe_theta", "REAL"),
+        ("last_probe_at", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !existing_cefr_cols.iter().any(|c| c == col) {
+            conn.execute(
+                &format!("ALTER TABLE user_cefr_profile ADD COLUMN {} {}", col, def),
+                [],
+            )?;
+        }
+    }
     let _ = conn.execute("UPDATE whisper_jobs SET status = 'pending' WHERE status = 'processing'", []);
     seed_sample_videos(conn)?;
     seed_word_bank(conn)?;

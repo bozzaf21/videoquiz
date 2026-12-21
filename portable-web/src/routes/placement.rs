@@ -24,6 +24,7 @@ pub fn router() -> Router<SharedState> {
         .route("/api/placement/snooze", post(snooze))
         .route("/api/placement/start", post(start_test))
         .route("/api/placement/{id}/answer", post(submit_answer))
+        .route("/api/placement/micro-probe", get(get_micro_probe).post(submit_micro_probe))
         .route("/api/placement/history", get(get_history))
         .route("/api/placement/audio/{question_id}", get(get_audio))
 }
@@ -144,6 +145,8 @@ async fn get_status(State(state): State<SharedState>, headers: HeaderMap) -> Res
     Ok(Json(json!({
         "anchor_cefr": profile.anchor_cefr,
         "anchor_theta": profile.anchor_theta,
+        "effective_sigma": (estimate.effective_sigma * 100.0).round() / 100.0,
+        "is_stale": estimate.is_stale,
         "passive_theta": (estimate.display_theta * 100.0).round() / 100.0,
         "passive_confidence": (estimate.confidence * 100.0).round() / 100.0,
         "trigger": trigger.as_str(),
@@ -220,7 +223,7 @@ async fn start_test(
                 );
                 let (_, est) = passive::refresh_profile_if_stale(&db, &user.id, now, false)
                     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-                let (grid, mu, sigma) = cat::init_prior(est.passive_theta, est.confidence);
+                let (grid, mu, sigma) = cat::init_prior_with_sigma(est.passive_theta, est.confidence, est.effective_sigma);
                 let grid_json = serde_json::to_string(&grid.to_vec()).unwrap_or_else(|_| "[]".to_string());
                 db.execute(
                     "INSERT INTO placement_sessions (user_id, mode, status, prior_mu, prior_sigma, posterior_grid_json, current_theta, current_sigma, question_count, started_at)
@@ -237,7 +240,7 @@ async fn start_test(
         } else {
             let (_, est) = passive::refresh_profile_if_stale(&db, &user.id, now, false)
                 .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            let (grid, mu, sigma) = cat::init_prior(est.passive_theta, est.confidence);
+            let (grid, mu, sigma) = cat::init_prior_with_sigma(est.passive_theta, est.confidence, est.effective_sigma);
             let grid_json = serde_json::to_string(&grid.to_vec()).unwrap_or_else(|_| "[]".to_string());
             db.execute(
                 "INSERT INTO placement_sessions (user_id, mode, status, prior_mu, prior_sigma, posterior_grid_json, current_theta, current_sigma, question_count, started_at)
@@ -430,7 +433,7 @@ async fn submit_answer(
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let _ = passive::save_anchor(&db, &user.id, theta_after, estimated_cefr, now);
+    let _ = passive::save_anchor(&db, &user.id, theta_after, sigma_after, estimated_cefr, now);
 
     let correct_count: i64 = db
         .query_row(
@@ -497,6 +500,88 @@ async fn submit_answer(
             "question_count": new_count,
             "correct_count": correct_count,
         }
+    })))
+}
+
+async fn get_micro_probe(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let now = Utc::now().timestamp();
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+    let profile = passive::load_or_create_profile(&db, &user.id, now)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if profile.last_probe_at > 0 && now.saturating_sub(profile.last_probe_at) < passive::MICRO_PROBE_COOLDOWN_SECS {
+        return Ok(Json(json!({ "question": null })));
+    }
+
+    let base_theta = profile.grammar_probe_theta.unwrap_or(profile.passive_theta);
+    let target_level = cat::target_cefr_level(base_theta);
+    let question = generator::fetch_unused_question(&db, &user.id, Skill::Grammar, target_level, &[])
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .filter(|q| q.question_type == QuestionType::Mcq);
+
+    Ok(Json(json!({
+        "question": question.as_ref().map(question_to_client_json),
+    })))
+}
+
+#[derive(Deserialize)]
+struct MicroProbeAnswerBody {
+    question_id: i64,
+    answer: String,
+    time_ms: Option<i64>,
+}
+
+async fn submit_micro_probe(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<MicroProbeAnswerBody>,
+) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let now = Utc::now().timestamp();
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+
+    let q = generator::get_question_by_id(&db, body.question_id)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "Không tìm thấy câu hỏi."))?;
+
+    let correct_answer = q
+        .payload
+        .correct_index
+        .and_then(|i| q.payload.options.get(i))
+        .cloned()
+        .or_else(|| q.payload.answer_text.clone())
+        .unwrap_or_default();
+    let trimmed_ans = body.answer.trim();
+    let idx = trimmed_ans.parse::<usize>().ok();
+    let is_correct = (idx.is_some() && idx == q.payload.correct_index)
+        || (!correct_answer.is_empty() && trimmed_ans.eq_ignore_ascii_case(correct_answer.trim()));
+
+    let theta_after = passive::record_micro_probe(&db, &user.id, q.cefr_level, is_correct, now)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    db.execute(
+        "INSERT INTO placement_answers (session_id, user_id, question_id, skill, cefr_level, user_answer, is_correct, accuracy, theta_after, time_ms, answered_at)
+         VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            user.id,
+            q.id,
+            q.skill.as_str(),
+            q.cefr_level as i64,
+            body.answer.trim(),
+            if is_correct { 1i64 } else { 0i64 },
+            if is_correct { 1.0f64 } else { 0.0f64 },
+            theta_after,
+            body.time_ms.unwrap_or(0).max(0),
+            now
+        ],
+    )
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(Json(json!({
+        "is_correct": is_correct,
+        "explanation": q.payload.explanation,
+        "correct_answer": correct_answer,
     })))
 }
 

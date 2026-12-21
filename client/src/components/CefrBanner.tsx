@@ -74,10 +74,15 @@ export function CefrBanner() {
           </div>
           <div>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">Trình độ CEFR hiện tại</p>
-            <div className="flex items-center gap-2 mt-0.5">
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-600 text-white tabular-nums">
                 {badgeLabel}
               </span>
+              {hasAnchor && status.is_stale && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  ước lượng cũ
+                </span>
+              )}
               {status.days_since_last !== null && (
                 <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
                   Đo cách đây {status.days_since_last} ngày

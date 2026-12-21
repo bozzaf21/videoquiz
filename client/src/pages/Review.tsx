@@ -17,6 +17,7 @@ import { evaluateDictationRating, type DictationGrade } from '../lib/grading';
 import { speakWord } from '../lib/audio';
 import { YouTubePlayer, type YouTubePlayerHandle } from '../components/YouTubePlayer';
 import { DeepWordCard, normalizeDeepEntry } from '../components/DeepWordCard';
+import { MicroProbeCard } from '../components/MicroProbeCard';
 
 interface ReviewProps {
   onVocabChanged: () => void;
@@ -355,6 +356,8 @@ export function Review({ onVocabChanged }: ReviewProps) {
             Về sổ từ vựng
           </Link>
         </div>
+
+        <MicroProbeCard />
       </main>
     );
   }

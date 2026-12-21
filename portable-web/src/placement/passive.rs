@@ -5,16 +5,24 @@ use std::collections::{HashMap, HashSet};
 use super::{CefrLevel, TriggerKind};
 
 pub const DAY_SECS: i64 = 86_400;
+pub const WEEK_SECS: f64 = 604_800.0;
 pub const CACHE_TTL_SECS: i64 = 600;
+pub const MICRO_PROBE_COOLDOWN_SECS: i64 = 48 * 3_600;
+pub const GRAMMAR_PROBE_MAX_AGE_SECS: i64 = 45 * DAY_SECS;
+pub const STALE_SIGMA_THRESHOLD: f64 = 0.50;
+pub const DEFAULT_ANCHOR_SIGMA: f64 = 0.35;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserCefrProfile {
     pub user_id: String,
     pub anchor_theta: Option<f64>,
+    pub anchor_sigma: f64,
     pub anchor_cefr: Option<String>,
     pub anchor_at: Option<i64>,
     pub passive_theta: f64,
     pub passive_confidence: f64,
+    pub grammar_probe_theta: Option<f64>,
+    pub last_probe_at: i64,
     pub anchor_vocab_snapshot: i64,
     pub anchor_segment_snapshot: i64,
     pub anchor_reading_snapshot: i64,
@@ -45,7 +53,24 @@ pub struct PassiveEstimate {
     pub vocab_score: Option<f64>,
     pub listening_score: Option<f64>,
     pub reading_score: Option<f64>,
+    pub grammar_score: Option<f64>,
+    pub effective_sigma: f64,
+    pub is_stale: bool,
     pub counts: ActivityCounts,
+}
+
+#[inline]
+pub fn effective_sigma(anchor_sigma: f64, anchor_at: Option<i64>, now: i64) -> f64 {
+    let Some(at) = anchor_at else {
+        return 2.0;
+    };
+    let weeks = ((now - at) as f64 / WEEK_SECS).max(0.0);
+    (anchor_sigma * anchor_sigma + 0.015 * weeks).sqrt()
+}
+
+#[inline]
+pub fn is_stale(eff_sigma: f64) -> bool {
+    eff_sigma >= STALE_SIGMA_THRESHOLD
 }
 
 #[inline]
@@ -104,8 +129,9 @@ pub fn evaluate_trigger(profile: &UserCefrProfile, counts: &ActivityCounts, now:
         .and_then(CefrLevel::from_str_lossy)
         .or_else(|| profile.anchor_theta.map(CefrLevel::from_theta))
         .unwrap_or(CefrLevel::A1);
+    let eff_sigma = effective_sigma(profile.anchor_sigma, profile.anchor_at, now);
     let stale_days = if anchor_cefr.as_u8() <= 2 { 45 } else { 60 };
-    if age >= stale_days * DAY_SECS {
+    if age >= stale_days * DAY_SECS || is_stale(eff_sigma) {
         return TriggerKind::Full;
     }
 
@@ -126,8 +152,9 @@ pub fn load_or_create_profile(
 ) -> rusqlite::Result<UserCefrProfile> {
     let existing = conn
         .query_row(
-            "SELECT user_id, anchor_theta, anchor_cefr, anchor_at, passive_theta,
-                    passive_confidence, anchor_vocab_snapshot, anchor_segment_snapshot,
+            "SELECT user_id, anchor_theta, anchor_sigma, anchor_cefr, anchor_at, passive_theta,
+                    passive_confidence, grammar_probe_theta, last_probe_at,
+                    anchor_vocab_snapshot, anchor_segment_snapshot,
                     anchor_reading_snapshot, snoozed_until, updated_at
              FROM user_cefr_profile
              WHERE user_id = ?1",
@@ -136,15 +163,18 @@ pub fn load_or_create_profile(
                 Ok(UserCefrProfile {
                     user_id: r.get(0)?,
                     anchor_theta: r.get(1)?,
-                    anchor_cefr: r.get(2)?,
-                    anchor_at: r.get(3)?,
-                    passive_theta: r.get(4)?,
-                    passive_confidence: r.get(5)?,
-                    anchor_vocab_snapshot: r.get(6)?,
-                    anchor_segment_snapshot: r.get(7)?,
-                    anchor_reading_snapshot: r.get(8)?,
-                    snoozed_until: r.get(9)?,
-                    updated_at: r.get(10)?,
+                    anchor_sigma: r.get(2)?,
+                    anchor_cefr: r.get(3)?,
+                    anchor_at: r.get(4)?,
+                    passive_theta: r.get(5)?,
+                    passive_confidence: r.get(6)?,
+                    grammar_probe_theta: r.get(7)?,
+                    last_probe_at: r.get(8)?,
+                    anchor_vocab_snapshot: r.get(9)?,
+                    anchor_segment_snapshot: r.get(10)?,
+                    anchor_reading_snapshot: r.get(11)?,
+                    snoozed_until: r.get(12)?,
+                    updated_at: r.get(13)?,
                 })
             },
         )
@@ -155,18 +185,21 @@ pub fn load_or_create_profile(
     }
 
     conn.execute(
-        "INSERT INTO user_cefr_profile (user_id, passive_theta, passive_confidence, updated_at)
-         VALUES (?1, 2.0, 0.0, 0)",
-        params![user_id],
+        "INSERT INTO user_cefr_profile (user_id, anchor_sigma, passive_theta, passive_confidence, last_probe_at, updated_at)
+         VALUES (?1, ?2, 2.0, 0.0, 0, 0)",
+        params![user_id, DEFAULT_ANCHOR_SIGMA],
     )?;
 
     Ok(UserCefrProfile {
         user_id: user_id.to_string(),
         anchor_theta: None,
+        anchor_sigma: DEFAULT_ANCHOR_SIGMA,
         anchor_cefr: None,
         anchor_at: None,
         passive_theta: 2.0,
         passive_confidence: 0.0,
+        grammar_probe_theta: None,
+        last_probe_at: 0,
         anchor_vocab_snapshot: 0,
         anchor_segment_snapshot: 0,
         anchor_reading_snapshot: 0,
@@ -354,26 +387,34 @@ fn estimate_reading_pillar(conn: &Connection, user_id: &str) -> rusqlite::Result
 pub fn compute_passive_estimate(
     conn: &Connection,
     user_id: &str,
-    anchor_theta: Option<f64>,
+    profile: &UserCefrProfile,
+    now: i64,
 ) -> rusqlite::Result<PassiveEstimate> {
     let counts = compute_activity_counts(conn, user_id)?;
     let vocab_score = estimate_vocab_pillar(conn, user_id)?;
     let listening_score = estimate_listening_pillar(conn, user_id)?;
     let reading_score = estimate_reading_pillar(conn, user_id)?;
+    let grammar_score = profile.grammar_probe_theta.filter(|_| {
+        profile.last_probe_at > 0 && now.saturating_sub(profile.last_probe_at) <= GRAMMAR_PROBE_MAX_AGE_SECS
+    });
 
     let mut w_sum = 0.0;
     let mut val_sum = 0.0;
     if let Some(v) = vocab_score {
-        w_sum += 0.45;
-        val_sum += 0.45 * v;
+        w_sum += 0.40;
+        val_sum += 0.40 * v;
     }
     if let Some(l) = listening_score {
-        w_sum += 0.35;
-        val_sum += 0.35 * l;
+        w_sum += 0.30;
+        val_sum += 0.30 * l;
     }
     if let Some(r) = reading_score {
-        w_sum += 0.20;
-        val_sum += 0.20 * r;
+        w_sum += 0.15;
+        val_sum += 0.15 * r;
+    }
+    if let Some(g) = grammar_score {
+        w_sum += 0.15;
+        val_sum += 0.15 * g;
     }
 
     let passive_theta = if w_sum > 0.0 {
@@ -385,7 +426,8 @@ pub fn compute_passive_estimate(
         + 0.35 * (counts.segments as f64 / 30.0).min(1.0)
         + 0.15 * (counts.readings as f64 / 5.0).min(1.0))
     .min(1.0);
-    let display_theta = display_theta_anchored(anchor_theta, passive_theta);
+    let display_theta = display_theta_anchored(profile.anchor_theta, passive_theta);
+    let eff_sigma = effective_sigma(profile.anchor_sigma, profile.anchor_at, now);
 
     Ok(PassiveEstimate {
         passive_theta,
@@ -394,6 +436,9 @@ pub fn compute_passive_estimate(
         vocab_score,
         listening_score,
         reading_score,
+        grammar_score,
+        effective_sigma: eff_sigma,
+        is_stale: is_stale(eff_sigma),
         counts,
     })
 }
@@ -409,6 +454,11 @@ pub fn refresh_profile_if_stale(
     let counts = compute_activity_counts(conn, user_id)?;
 
     if !force && profile.updated_at > 0 && now.saturating_sub(profile.updated_at) < CACHE_TTL_SECS {
+        let eff_sigma = effective_sigma(profile.anchor_sigma, profile.anchor_at, now);
+        let grammar_score = profile.grammar_probe_theta.filter(|_| {
+            profile.last_probe_at > 0
+                && now.saturating_sub(profile.last_probe_at) <= GRAMMAR_PROBE_MAX_AGE_SECS
+        });
         let estimate = PassiveEstimate {
             passive_theta: profile.passive_theta,
             display_theta: display_theta_anchored(profile.anchor_theta, profile.passive_theta),
@@ -416,12 +466,15 @@ pub fn refresh_profile_if_stale(
             vocab_score: None,
             listening_score: None,
             reading_score: None,
+            grammar_score,
+            effective_sigma: eff_sigma,
+            is_stale: is_stale(eff_sigma),
             counts,
         };
         return Ok((profile, estimate));
     }
 
-    let estimate = compute_passive_estimate(conn, user_id, profile.anchor_theta)?;
+    let estimate = compute_passive_estimate(conn, user_id, &profile, now)?;
     conn.execute(
         "UPDATE user_cefr_profile
          SET passive_theta = ?1, passive_confidence = ?2, updated_at = ?3
@@ -438,6 +491,7 @@ pub fn save_anchor(
     conn: &Connection,
     user_id: &str,
     theta: f64,
+    sigma: f64,
     cefr: CefrLevel,
     now: i64,
 ) -> rusqlite::Result<UserCefrProfile> {
@@ -446,16 +500,18 @@ pub fn save_anchor(
     conn.execute(
         "UPDATE user_cefr_profile
          SET anchor_theta = ?1,
-             anchor_cefr = ?2,
-             anchor_at = ?3,
-             anchor_vocab_snapshot = ?4,
-             anchor_segment_snapshot = ?5,
-             anchor_reading_snapshot = ?6,
+             anchor_sigma = ?2,
+             anchor_cefr = ?3,
+             anchor_at = ?4,
+             anchor_vocab_snapshot = ?5,
+             anchor_segment_snapshot = ?6,
+             anchor_reading_snapshot = ?7,
              snoozed_until = 0,
-             updated_at = ?3
-         WHERE user_id = ?7",
+             updated_at = ?4
+         WHERE user_id = ?8",
         params![
             theta,
+            sigma.max(0.1),
             cefr.as_str(),
             now,
             counts.vocab_7d,
@@ -465,6 +521,32 @@ pub fn save_anchor(
         ],
     )?;
     load_or_create_profile(conn, user_id, now)
+}
+
+/// Applies a lightweight Elo update (K = 0.25) to `grammar_probe_theta` and records `last_probe_at`.
+pub fn record_micro_probe(
+    conn: &Connection,
+    user_id: &str,
+    question_cefr_level: u8,
+    is_correct: bool,
+    now: i64,
+) -> rusqlite::Result<f64> {
+    let profile = load_or_create_profile(conn, user_id, now)?;
+    let current = profile
+        .grammar_probe_theta
+        .unwrap_or(profile.passive_theta)
+        .clamp(1.0, 6.0);
+    let b = (question_cefr_level as f64).clamp(1.0, 6.0);
+    let expected = 1.0 / (1.0 + (-(current - b)).exp());
+    let actual = if is_correct { 1.0 } else { 0.0 };
+    let next = (current + 0.25 * (actual - expected)).clamp(1.0, 6.0);
+    conn.execute(
+        "UPDATE user_cefr_profile
+         SET grammar_probe_theta = ?1, last_probe_at = ?2, updated_at = 0
+         WHERE user_id = ?3",
+        params![next, now, user_id],
+    )?;
+    Ok(next)
 }
 
 pub fn set_snooze(
@@ -490,10 +572,13 @@ mod tests {
         UserCefrProfile {
             user_id: "u1".to_string(),
             anchor_theta: Some(2.0),
+            anchor_sigma: DEFAULT_ANCHOR_SIGMA,
             anchor_cefr: Some("A2".to_string()),
             anchor_at: Some(0),
             passive_theta: 2.0,
             passive_confidence: 0.5,
+            grammar_probe_theta: None,
+            last_probe_at: 0,
             anchor_vocab_snapshot: 10,
             anchor_segment_snapshot: 5,
             anchor_reading_snapshot: 1,
@@ -575,5 +660,37 @@ mod tests {
         assert!((display_theta_anchored(Some(3.0), 5.0) - 3.8).abs() < 1e-9);
         assert!((display_theta_anchored(Some(3.0), 1.0) - 2.5).abs() < 1e-9);
         assert!((display_theta_anchored(None, 2.7) - 2.7).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_effective_sigma_and_is_stale() {
+        assert!((effective_sigma(0.35, None, 1000) - 2.0).abs() < 1e-9);
+        assert!((effective_sigma(0.35, Some(1000), 1000) - 0.35).abs() < 1e-9);
+        // After 9 weeks: sqrt(0.35^2 + 0.015 * 9) = sqrt(0.1225 + 0.135) = sqrt(0.2575) ~= 0.5074
+        let nine_weeks = 9 * 7 * DAY_SECS;
+        let eff = effective_sigma(0.35, Some(0), nine_weeks);
+        assert!((eff - (0.35_f64 * 0.35 + 0.015 * 9.0).sqrt()).abs() < 1e-9);
+        assert!(is_stale(eff));
+        assert!(!is_stale(0.49));
+        assert!(is_stale(0.50));
+    }
+
+    #[test]
+    fn test_record_micro_probe_elo_direction() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::init_db(&conn).unwrap();
+        let now = 1_000_000;
+        let after_ok = record_micro_probe(&conn, "u1", 3, true, now).unwrap();
+        assert!(after_ok > 2.0, "expected correct probe to raise theta, got {}", after_ok);
+        let after_wrong = record_micro_probe(&conn, "u1", 2, false, now + 100).unwrap();
+        assert!(
+            after_wrong < after_ok,
+            "expected wrong probe to lower theta from {}, got {}",
+            after_ok,
+            after_wrong
+        );
+        let p = load_or_create_profile(&conn, "u1", now + 100).unwrap();
+        assert_eq!(p.last_probe_at, now + 100);
+        assert!((p.grammar_probe_theta.unwrap() - after_wrong).abs() < 1e-9);
     }
 }
