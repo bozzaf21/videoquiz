@@ -194,6 +194,20 @@ pub fn parse_timed_text_xml(xml: &str) -> Vec<ParsedSegment> {
 
         if !words.is_empty() {
             words.sort_by_key(|w| w.0);
+            let clause_end_re = Regex::new(r#"[,;:—–]["']?$"#).unwrap();
+            let is_conjunction = |w: &str| {
+                let clean = w.trim_matches(|c: char| !c.is_ascii_alphabetic()).to_ascii_lowercase();
+                matches!(
+                    clean.as_str(),
+                    "and" | "but" | "or" | "so" | "because" | "which" | "while" | "when" | "where"
+                        | "if" | "although" | "though" | "instead" | "before" | "after" | "unless" | "until" | "since"
+                )
+            };
+            let is_abbrev = |w: &str| {
+                let clean = w.trim_end_matches(|c: char| c == '"' || c == '\'').to_ascii_lowercase();
+                matches!(clean.as_str(), "mr." | "mrs." | "ms." | "dr." | "prof." | "sr." | "jr." | "e.g." | "i.e." | "vs." | "etc." | "u.s.")
+            };
+
             let mut buf: Vec<(u64, String)> = Vec::new();
             let flush = |buf: &mut Vec<(u64, String)>, next_start_ms: Option<u64>, out: &mut Vec<ParsedSegment>| {
                 if buf.is_empty() {
@@ -207,10 +221,26 @@ pub fn parse_timed_text_xml(xml: &str) -> Vec<ParsedSegment> {
                 };
                 let joined = buf.iter().map(|w| w.1.as_str()).collect::<Vec<_>>().join(" ");
                 let text = ws_re.replace_all(&joined, " ").trim().to_string();
+                let seg_end = ((end_ms.max(start_ms + 500) as f64 / 1000.0) * 100.0).round() / 100.0;
                 if !text.is_empty() {
+                    // Merge tiny orphan tails (e.g. "more.") into an unfinished previous segment.
+                    let can_merge_prev = buf.len() <= 2
+                        && out
+                            .last()
+                            .map(|prev| !sent_end_re.is_match(prev.text.trim()))
+                            .unwrap_or(false);
+                    if can_merge_prev {
+                        if let Some(prev) = out.last_mut() {
+                            prev.text.push(' ');
+                            prev.text.push_str(&text);
+                            prev.end_sec = seg_end.max(prev.end_sec);
+                            buf.clear();
+                            return;
+                        }
+                    }
                     out.push(ParsedSegment {
                         start_sec: ((start_ms as f64 / 1000.0) * 100.0).round() / 100.0,
-                        end_sec: ((end_ms.max(start_ms + 500) as f64 / 1000.0) * 100.0).round() / 100.0,
+                        end_sec: seg_end,
                         text,
                     });
                 }
@@ -219,12 +249,25 @@ pub fn parse_timed_text_xml(xml: &str) -> Vec<ParsedSegment> {
 
             for i in 0..words.len() {
                 let (w_ms, w_txt) = words[i].clone();
-                let next_ms = words.get(i + 1).map(|w| w.0);
+                let next = words.get(i + 1);
+                let next_ms = next.map(|w| w.0);
                 buf.push((w_ms, w_txt.clone()));
-                let ends_sentence = sent_end_re.is_match(&w_txt) && buf.len() >= 3;
-                let long_pause = next_ms.map(|ns| ns.saturating_sub(w_ms) >= 1800).unwrap_or(true);
-                let too_long = buf.len() >= 22;
-                if ends_sentence || long_pause || too_long {
+
+                let ends_sentence = sent_end_re.is_match(&w_txt) && !is_abbrev(&w_txt);
+                let long_pause = next_ms.map(|ns| ns.saturating_sub(w_ms) >= 1400).unwrap_or(true);
+                let remaining_to_end = words[i + 1..]
+                    .iter()
+                    .take(5)
+                    .position(|w| sent_end_re.is_match(&w.1) && !is_abbrev(&w.1))
+                    .map(|p| p + 1);
+                let near_sent_end = matches!(remaining_to_end, Some(1..=2));
+                let ends_clause = clause_end_re.is_match(&w_txt) && buf.len() >= 6 && !near_sent_end;
+                let before_conj = buf.len() >= 9
+                    && !near_sent_end
+                    && next.map(|n| is_conjunction(&n.1)).unwrap_or(false);
+                let too_long = buf.len() >= 16 && !near_sent_end;
+
+                if ends_sentence || long_pause || ends_clause || before_conj || too_long {
                     flush(&mut buf, next_ms, &mut segments);
                 }
             }
@@ -412,5 +455,28 @@ mod tests {
         let segs = parse_timed_text_xml(xml);
         assert_eq!(segs.len(), 1);
         assert_eq!(segs[0].text, "I work at SpaceX SI.");
+    }
+
+    #[test]
+    fn test_srv3_breaks_on_clauses_and_avoids_orphan_tail() {
+        let sentence = "largest inputs. So, whenever you're correcting your agent, think about how you can make that a deterministic check instead of adding another line to your rules or your agents.md because it's far more reproducible when it's in code and it lets you trust it more.";
+        let mut s_tags = String::new();
+        for (i, w) in sentence.split_whitespace().enumerate() {
+            s_tags.push_str(&format!(r#"<s t="{}">{}</s>"#, i * 250, w));
+        }
+        let xml = format!(r#"<timedtext><body><p t="1000" d="20000">{}</p></body></timedtext>"#, s_tags);
+        let segs = parse_timed_text_xml(&xml);
+        assert!(segs.len() >= 3, "expected multiple clause chunks, got: {:?}", segs);
+        assert!(segs[0].text.ends_with("inputs."), "first chunk should end sentence: {:?}", segs[0].text);
+        assert!(
+            segs.last().unwrap().text.split_whitespace().count() >= 3,
+            "last chunk should not be an orphan word: {:?}",
+            segs.last().unwrap().text
+        );
+        assert!(
+            segs.iter().all(|s| s.text.split_whitespace().count() <= 18),
+            "chunk too long: {:?}",
+            segs
+        );
     }
 }
