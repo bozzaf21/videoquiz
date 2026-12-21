@@ -193,9 +193,11 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
     let _ = conn.execute("ALTER TABLE users ADD COLUMN daily_word_limit INTEGER NOT NULL DEFAULT 15", []);
     let existing_cefr_cols: Vec<String> = {
         let mut stmt = conn.prepare("PRAGMA table_info(user_cefr_profile)")?;
-        stmt.query_map([], |r| r.get::<_, String>(1))?
+        let cols = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
             .filter_map(Result::ok)
-            .collect()
+            .collect();
+        cols
     };
     for (col, def) in [
         ("anchor_sigma", "REAL NOT NULL DEFAULT 0.35"),
