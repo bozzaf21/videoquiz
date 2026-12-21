@@ -44,6 +44,18 @@ export function PlacementHistory() {
       })
       .catch(() => setSessions([]))
       .finally(() => setLoading(false));
+
+    api
+      .getVocab()
+      .then((res) => {
+        const map: Record<string, boolean> = {};
+        for (const item of res.items ?? []) {
+          const key = item.word.trim().toLowerCase();
+          if (key) map[key] = true;
+        }
+        setSavedWords(map);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -71,14 +83,15 @@ export function PlacementHistory() {
 
   const handleSaveWord = async (ans: PlacementHistoryAnswer) => {
     const word = ans.target_word?.trim();
-    if (!word || savedWords[word]) return;
+    const key = word?.toLowerCase();
+    if (!word || !key || savedWords[key]) return;
     try {
       await api.saveVocab({
         word,
         vi_meaning: ans.explanation || '',
         example_sentence: ans.prompt_text,
       });
-      setSavedWords((prev) => ({ ...prev, [word]: true }));
+      setSavedWords((prev) => ({ ...prev, [key]: true }));
     } catch {
       // ignore save errors here
     }
@@ -248,19 +261,22 @@ export function PlacementHistory() {
                     {ans.explanation && (
                       <p className="text-xs text-neutral-500 dark:text-neutral-400">{ans.explanation}</p>
                     )}
-                    {!ans.is_correct && ans.target_word && (
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveWord(ans)}
-                        disabled={Boolean(savedWords[ans.target_word])}
-                        className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 text-[11px] font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-60 transition-colors"
-                      >
-                        <BookmarkPlus className="w-3.5 h-3.5" />
-                        <span>
-                          {savedWords[ans.target_word] ? `Đã lưu "${ans.target_word}"` : `Lưu từ "${ans.target_word}"`}
-                        </span>
-                      </button>
-                    )}
+                    {!ans.is_correct && ans.target_word && (() => {
+                      const isSaved = Boolean(savedWords[ans.target_word.trim().toLowerCase()]);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveWord(ans)}
+                          disabled={isSaved}
+                          className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 text-[11px] font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-60 transition-colors"
+                        >
+                          <BookmarkPlus className="w-3.5 h-3.5" />
+                          <span>
+                            {isSaved ? `Đã lưu "${ans.target_word}"` : `Lưu từ "${ans.target_word}"`}
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </article>
                 ))}
               </div>
