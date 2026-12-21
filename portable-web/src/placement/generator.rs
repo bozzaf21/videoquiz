@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::db::SharedState;
@@ -586,7 +587,11 @@ pub async fn refill_skill_batch(
     }
 
     if skill == Skill::Listening && is_groq_key(api_key) {
-        for (id, text) in &inserted_ids {
+        for (idx, (id, text)) in inserted_ids.iter().enumerate() {
+            if idx > 0 {
+                // Keep Groq Orpheus TTS safely under the 10 RPM limit.
+                tokio::time::sleep(Duration::from_secs(7)).await;
+            }
             let chunks = split_tts_chunks(text, 180);
             if let Some(wav) = synthesize_groq_wav(&state.http, api_key, &chunks).await {
                 let path = placement_audio_path(*id, "wav");
@@ -608,13 +613,29 @@ pub async fn refill_skill_batch(
     inserted_ids.len()
 }
 
-/// Spawns a non-blocking background refill for `grammar`, `reading`, and `listening`
-/// across `center_level - 1 ..= center_level + 1` whenever fewer than 5 unused items exist.
+static REFILL_RUNNING: AtomicBool = AtomicBool::new(false);
+
+struct RefillGuard;
+impl Drop for RefillGuard {
+    fn drop(&mut self) {
+        REFILL_RUNNING.store(false, Ordering::Release);
+    }
+}
+
+/// Spawns a non-blocking, rate-limit-friendly background refill for `grammar`, `reading`,
+/// and `listening` across `center_level - 1 ..= center_level + 1` (prioritizing `center_level`).
 pub fn spawn_pool_refill(state: SharedState, user_id: String, api_key: String, center_level: u8) {
     if api_key.trim().is_empty() {
         return;
     }
+    if REFILL_RUNNING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
     tokio::spawn(async move {
+        let _guard = RefillGuard;
         let min_lvl = center_level.saturating_sub(1).max(1);
         let max_lvl = (center_level + 1).min(6);
         let skills = [Skill::Grammar, Skill::Reading, Skill::Listening];
@@ -630,7 +651,15 @@ pub fn spawn_pool_refill(state: SharedState, user_id: String, api_key: String, c
             }
         }
 
-        for (skill, lvl) in needed {
+        // Prioritize the user's current estimated level and cap burst size per trigger.
+        needed.sort_by_key(|&(_, lvl)| lvl.abs_diff(center_level));
+        needed.truncate(3);
+
+        for (idx, (skill, lvl)) in needed.into_iter().enumerate() {
+            if idx > 0 {
+                // Keep Groq LLM calls safely under the 10 RPM limit.
+                tokio::time::sleep(Duration::from_secs(7)).await;
+            }
             let _ = refill_skill_batch(&state, &api_key, skill, lvl, 5).await;
         }
     });
