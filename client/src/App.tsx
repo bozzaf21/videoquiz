@@ -10,6 +10,7 @@ import { Reading } from './pages/Reading';
 import { Review } from './pages/Review';
 import { Lookup } from './pages/Lookup';
 import { PlacementTest } from './pages/PlacementTest';
+import { PlacementHistory } from './pages/PlacementHistory';
 import { api, type AuthUser } from './lib/api';
 
 function AnimatedRoutes({
@@ -29,6 +30,7 @@ function AnimatedRoutes({
         <Route path="/reading" element={<Reading onVocabChanged={onVocabChanged} />} />
         <Route path="/review" element={<Review onVocabChanged={onVocabChanged} />} />
         <Route path="/placement" element={<PlacementTest onVocabChanged={onVocabChanged} />} />
+        <Route path="/placement/history" element={<PlacementHistory />} />
         <Route
           path="/lookup"
           element={
