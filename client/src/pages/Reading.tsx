@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, BookOpenText, Loader2, Moon, Pause, Play, Plus, Repeat, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { api, type ReadingArticle } from '../lib/api';
 import { ClickableSubtitle } from '../components/ClickableSubtitle';
@@ -9,6 +10,7 @@ interface ReadingProps {
 }
 
 export function Reading({ onVocabChanged }: ReadingProps) {
+  const [searchParams] = useSearchParams();
   const [articles, setArticles] = useState<ReadingArticle[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [mobileDetail, setMobileDetail] = useState(false);
@@ -19,7 +21,14 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [title, setTitle] = useState('');
   const [level, setLevel] = useState('B1');
-  const [genLevel, setGenLevel] = useState(() => localStorage.getItem('echoline_reading_level') || 'B1');
+  const [genLevel, setGenLevel] = useState(() => {
+    const fromUrl = searchParams.get('level')?.toUpperCase();
+    if (fromUrl && ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(fromUrl)) {
+      localStorage.setItem('echoline_reading_level', fromUrl);
+      return fromUrl;
+    }
+    return localStorage.getItem('echoline_reading_level') || 'B1';
+  });
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
   const [audioLoading, setAudioLoading] = useState(false);

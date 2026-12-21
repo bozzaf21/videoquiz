@@ -127,6 +127,62 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             target_words TEXT NOT NULL DEFAULT '[]',
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
+        CREATE TABLE IF NOT EXISTS placement_questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            skill TEXT NOT NULL,
+            question_type TEXT NOT NULL,
+            cefr_level INTEGER NOT NULL,
+            prompt_text TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            audio_path TEXT,
+            content_hash TEXT UNIQUE,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pq_skill_level ON placement_questions(skill, cefr_level);
+        CREATE TABLE IF NOT EXISTS placement_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            status TEXT NOT NULL,
+            prior_mu REAL NOT NULL,
+            prior_sigma REAL NOT NULL,
+            posterior_grid_json TEXT NOT NULL,
+            current_theta REAL NOT NULL,
+            current_sigma REAL NOT NULL,
+            estimated_cefr TEXT,
+            skill_scores_json TEXT,
+            question_count INTEGER NOT NULL DEFAULT 0,
+            started_at INTEGER NOT NULL,
+            completed_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS placement_answers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL,
+            user_id TEXT NOT NULL,
+            question_id INTEGER NOT NULL,
+            skill TEXT NOT NULL,
+            cefr_level INTEGER NOT NULL,
+            user_answer TEXT NOT NULL,
+            is_correct INTEGER NOT NULL,
+            accuracy REAL NOT NULL,
+            theta_after REAL NOT NULL,
+            time_ms INTEGER NOT NULL,
+            answered_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pa_user_q ON placement_answers(user_id, question_id);
+        CREATE TABLE IF NOT EXISTS user_cefr_profile (
+            user_id TEXT PRIMARY KEY,
+            anchor_theta REAL,
+            anchor_cefr TEXT,
+            anchor_at INTEGER,
+            passive_theta REAL NOT NULL DEFAULT 2.0,
+            passive_confidence REAL NOT NULL DEFAULT 0.0,
+            anchor_vocab_snapshot INTEGER NOT NULL DEFAULT 0,
+            anchor_segment_snapshot INTEGER NOT NULL DEFAULT 0,
+            anchor_reading_snapshot INTEGER NOT NULL DEFAULT 0,
+            snoozed_until INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL
+        );
         "#,
     )?;
 

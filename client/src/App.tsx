@@ -9,6 +9,7 @@ import { Vocab } from './pages/Vocab';
 import { Reading } from './pages/Reading';
 import { Review } from './pages/Review';
 import { Lookup } from './pages/Lookup';
+import { PlacementTest } from './pages/PlacementTest';
 import { api, type AuthUser } from './lib/api';
 
 function AnimatedRoutes({
@@ -27,6 +28,7 @@ function AnimatedRoutes({
         <Route path="/vocab" element={<Vocab onVocabChanged={onVocabChanged} />} />
         <Route path="/reading" element={<Reading onVocabChanged={onVocabChanged} />} />
         <Route path="/review" element={<Review onVocabChanged={onVocabChanged} />} />
+        <Route path="/placement" element={<PlacementTest onVocabChanged={onVocabChanged} />} />
         <Route
           path="/lookup"
           element={

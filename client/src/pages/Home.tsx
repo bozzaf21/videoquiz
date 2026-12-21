@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, FileText, Flame, Loader2, Play, Plus, Trash2, Upload } from 'lucide-react';
 import { api, type DailyQuestsResponse, type Video } from '../lib/api';
+import { CefrBanner } from '../components/CefrBanner';
 
 export function Home() {
   const navigate = useNavigate();
@@ -67,6 +68,7 @@ export function Home() {
 
   return (
     <main className="max-w-6xl mx-auto px-4 py-8 md:py-12 space-y-10">
+      <CefrBanner />
       {quests && (
         <section className="rounded-3xl border border-neutral-200/80 dark:border-neutral-800/80 bg-white/85 dark:bg-neutral-900/80 backdrop-blur-md p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">

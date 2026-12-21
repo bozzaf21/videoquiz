@@ -17,6 +17,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
+mod placement;
+
 use crate::db::{seed_user_sample_videos, SharedState};
 use crate::srs::{calculate_next_srs, SrsState};
 use crate::youtube::{
@@ -146,6 +148,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/reading/{id}/audio", get(get_reading_audio))
         .route("/api/reading/{id}", axum::routing::delete(delete_reading))
         .route("/api/progress", post(save_progress))
+        .merge(placement::router())
         .fallback(serve_spa)
         .layer(middleware::from_fn(security_headers))
         .with_state(state)
