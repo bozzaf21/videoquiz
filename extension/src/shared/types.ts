@@ -38,6 +38,7 @@ export interface LookupResult {
   sentenceTranslation?: string;
   phraseInSentence?: string;
   synonyms?: string[];
+  level?: string;
 }
 
 export interface ContextExplainResult {
@@ -65,6 +66,7 @@ export type BgRequest =
   | { type: 'GET_YT_TRANSCRIPT'; videoId: string }
   | { type: 'CONTEXT_EXPLAIN'; word: string; sentence: string }
   | { type: 'SAVE_VOCAB'; payload: SaveVocabPayload }
+  | { type: 'CHECK_VOCAB'; word: string }
   | { type: 'LOGIN'; serverUrl: string; username: string; password: string }
   | { type: 'LOGOUT' }
   | { type: 'GET_STATUS' }

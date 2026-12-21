@@ -185,6 +185,21 @@
   white-space: nowrap;
 }
 
+.el-cefr-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.el-cefr-a1, .el-cefr-a2 { background: #dcfce7; color: #166534; }
+.el-cefr-b1, .el-cefr-b2 { background: #dbeafe; color: #1d4ed8; }
+.el-cefr-c1, .el-cefr-c2 { background: #f3e8ff; color: #7e22ce; }
+
 .el-vi-meaning {
   font-size: 14.5px;
   font-weight: 500;

@@ -1083,6 +1083,94 @@ struct LookupResult {
     phrase_in_sentence: Option<String>,
     #[serde(default)]
     synonyms: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<String>,
+}
+
+fn cefr_candidates(word: &str) -> Vec<String> {
+    let w = word.trim().to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut push_unique = |s: String| {
+        if s.len() >= 2 && !out.contains(&s) {
+            out.push(s);
+        }
+    };
+    push_unique(w.clone());
+    if let Some(stem) = w.strip_suffix("ies") {
+        push_unique(format!("{}y", stem));
+    }
+    if let Some(stem) = w.strip_suffix("es") {
+        push_unique(stem.to_string());
+    }
+    if let Some(stem) = w.strip_suffix('s') {
+        push_unique(stem.to_string());
+    }
+    if let Some(stem) = w.strip_suffix("ing") {
+        push_unique(stem.to_string());
+        push_unique(format!("{}e", stem));
+    }
+    if let Some(stem) = w.strip_suffix("ed") {
+        push_unique(stem.to_string());
+        push_unique(format!("{}e", stem));
+    }
+    if let Some(stem) = w.strip_suffix('d') {
+        push_unique(stem.to_string());
+    }
+    if let Some(stem) = w.strip_suffix("ly") {
+        push_unique(stem.to_string());
+    }
+    if let Some(stem) = w.strip_suffix("est") {
+        push_unique(stem.to_string());
+        push_unique(format!("{}e", stem));
+    }
+    if let Some(stem) = w.strip_suffix("er") {
+        push_unique(stem.to_string());
+        push_unique(format!("{}e", stem));
+    }
+    out
+}
+
+fn normalize_cefr(raw: &str) -> Option<String> {
+    let up = raw.trim().to_ascii_uppercase();
+    match up.as_str() {
+        "A1" | "A2" | "B1" | "B2" | "C1" | "C2" => Some(up),
+        _ => None,
+    }
+}
+
+fn lookup_cefr_level(db: &rusqlite::Connection, word: &str) -> Option<String> {
+    let cands = cefr_candidates(word);
+    for c in &cands {
+        if let Ok(Some(lvl)) = db
+            .query_row(
+                "SELECT level FROM word_bank WHERE lower(word) = ?1 LIMIT 1",
+                params![c],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        {
+            if let Some(norm) = normalize_cefr(&lvl) {
+                return Some(norm);
+            }
+        }
+    }
+    for c in &cands {
+        if let Ok(Some(payload)) = db
+            .query_row(
+                "SELECT payload FROM lookup_cache WHERE word = ?1",
+                params![format!("deep:v1:{}", c)],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        {
+            if let Ok(val) = serde_json::from_str::<Value>(&payload) {
+                if let Some(lvl) = val.get("level").and_then(|v| v.as_str()).and_then(normalize_cefr) {
+                    return Some(lvl);
+                }
+            }
+        }
+    }
+    None
 }
 
 async fn fetch_dict(http: &reqwest::Client, word: &str) -> (String, String, String, Vec<DefinitionItem>, Vec<String>) {
@@ -1262,12 +1350,12 @@ async fn lookup_gemini(http: &reqwest::Client, api_key: &str, word: &str, senten
     }
     let prompt = if !sentence.is_empty() {
         format!(
-            "You are an English-Vietnamese dictionary for Vietnamese learners of English.\nTarget word: \"{}\"\nContext sentence: \"{}\"\nRules:\n- Use simple, clear, everyday Vietnamese that is easy to understand and easy to learn.\n- Stay faithful and close to the original meaning and structure so learners can map English to Vietnamese easily.\n- Translate idioms/slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing.\n\nReturn JSON only:\n- \"phonetic\": IPA transcription of \"{}\"\n- \"partOfSpeech\": part of speech in this context\n- \"viMeaning\": short, clear, direct Vietnamese meaning (1-4 words) of \"{}\" in this exact context\n- \"definitionEn\": one short, simple English definition matching this context\n- \"sentenceTranslation\": clear, faithful, easy-to-understand Vietnamese translation of the full context sentence\n- \"synonyms\": array of up to 5 natural English synonyms or short paraphrase expressions matching this context\n- \"phraseInSentence\": if \"{}\" is part of a natural 2-4 word collocation, compound noun, phrasal verb, or idiom in this sentence (e.g. \"software engineer\", \"show of hands\", \"turn into\"), return that exact phrase; otherwise \"\"",
-            word, sentence, word, word, word
+            "You are an English-Vietnamese dictionary for Vietnamese learners of English.\nTarget word: \"{}\"\nContext sentence: \"{}\"\nRules:\n- Use simple, clear, everyday Vietnamese that is easy to understand and easy to learn.\n- Stay faithful and close to the original meaning and structure so learners can map English to Vietnamese easily.\n- Translate idioms/slang by their real meaning in context (e.g. \"slop\" = \"đồ bỏ đi\" / \"nội dung rác\", \"show of hands\" = \"giơ tay\"), never nonsensical word-for-word literal translations and never overly loose paraphrasing.\n\nReturn JSON only:\n- \"phonetic\": IPA transcription of \"{}\"\n- \"partOfSpeech\": part of speech in this context\n- \"viMeaning\": short, clear, direct Vietnamese meaning (1-4 words) of \"{}\" in this exact context\n- \"definitionEn\": one short, simple English definition matching this context\n- \"sentenceTranslation\": clear, faithful, easy-to-understand Vietnamese translation of the full context sentence\n- \"synonyms\": array of up to 5 natural English synonyms or short paraphrase expressions matching this context\n- \"level\": CEFR level of \"{}\" (one of \"A1\", \"A2\", \"B1\", \"B2\", \"C1\", \"C2\")\n- \"phraseInSentence\": if \"{}\" is part of a natural 2-4 word collocation, compound noun, phrasal verb, or idiom in this sentence (e.g. \"software engineer\", \"show of hands\", \"turn into\"), return that exact phrase; otherwise \"\"",
+            word, sentence, word, word, word, word
         )
     } else {
         format!(
-            "You are an English-Vietnamese dictionary for Vietnamese learners.\nTarget word: \"{}\"\nReturn JSON only with fields: \"phonetic\", \"partOfSpeech\", \"viMeaning\" (short, clear, everyday Vietnamese meaning), \"definitionEn\" (short, simple English definition), \"synonyms\" (array of up to 5 natural English synonyms or short phrases).",
+            "You are an English-Vietnamese dictionary for Vietnamese learners.\nTarget word: \"{}\"\nReturn JSON only with fields: \"phonetic\", \"partOfSpeech\", \"viMeaning\" (short, clear, everyday Vietnamese meaning), \"definitionEn\" (short, simple English definition), \"level\" (CEFR level: A1, A2, B1, B2, C1, or C2), \"synonyms\" (array of up to 5 natural English synonyms or short phrases).",
             word
         )
     };
@@ -1848,6 +1936,7 @@ async fn lookup_word(
                     sentence_translation: None,
                     phrase_in_sentence: None,
                     synonyms,
+                    level: None,
                 };
                 if let Ok(db) = state.db.lock() {
                     let _ = db.execute(
@@ -1869,6 +1958,7 @@ async fn lookup_word(
             sentence_translation: None,
             phrase_in_sentence: None,
             synonyms: vec![],
+            level: None,
         };
         return Ok(Json(serde_json::to_value(result).unwrap()));
     }
@@ -1918,6 +2008,11 @@ async fn lookup_word(
                     if !tr.is_empty() {
                         parsed.sentence_translation = Some(tr);
                     }
+                }
+            }
+            if parsed.level.is_none() {
+                if let Ok(db) = state.db.lock() {
+                    parsed.level = lookup_cefr_level(&db, &word);
                 }
             }
             return Ok(Json(serde_json::to_value(parsed).unwrap()));
@@ -1992,6 +2087,12 @@ async fn lookup_word(
         if synonyms.is_empty() {
             synonyms = dict.4;
         }
+        let db_level = state
+            .db
+            .lock()
+            .ok()
+            .and_then(|db| lookup_cefr_level(&db, &word))
+            .or_else(|| g.get("level").and_then(|v| v.as_str()).and_then(normalize_cefr));
         let result = LookupResult {
             word: word.clone(),
             phonetic: g.get("phonetic").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or(dict.0),
@@ -2002,6 +2103,7 @@ async fn lookup_word(
             sentence_translation,
             phrase_in_sentence,
             synonyms,
+            level: db_level,
         };
         if let Ok(db) = state.db.lock() {
             let _ = db.execute(
@@ -2013,6 +2115,7 @@ async fn lookup_word(
     }
 
     let vi_meaning = translate_google(&state.http, &word).await;
+    let db_level = state.db.lock().ok().and_then(|db| lookup_cefr_level(&db, &word));
     let mut result = LookupResult {
         word: word.clone(),
         phonetic: dict.0,
@@ -2023,6 +2126,7 @@ async fn lookup_word(
         sentence_translation: None,
         phrase_in_sentence: None,
         synonyms: dict.4,
+        level: db_level,
     };
 
     if !result.definitions.is_empty() || !vi_meaning.is_empty() {
@@ -3243,5 +3347,16 @@ mod tests {
         assert!(super::check_rate_limit("test_bucket", "1.2.3.4", 2, 60).is_ok());
         assert!(super::check_rate_limit("test_bucket", "1.2.3.4", 2, 60).is_ok());
         assert!(super::check_rate_limit("test_bucket", "1.2.3.4", 2, 60).is_err());
+    }
+
+    #[test]
+    fn test_cefr_candidates_and_normalization() {
+        let c = super::cefr_candidates("comprises");
+        assert!(c.contains(&"comprises".to_string()));
+        assert!(c.contains(&"comprise".to_string()));
+        let acq = super::cefr_candidates("acquiring");
+        assert!(acq.contains(&"acquire".to_string()));
+        assert_eq!(super::normalize_cefr(" b2 ").as_deref(), Some("B2"));
+        assert_eq!(super::normalize_cefr("Z9"), None);
     }
 }

@@ -347,6 +347,23 @@ async function handleMessage(msg: BgRequest): Promise<BgResponse> {
       };
     }
 
+    case 'CHECK_VOCAB': {
+      const target = msg.word.trim().toLowerCase();
+      if (!target) {
+        return { ok: true, data: { saved: false } };
+      }
+      const res = await apiFetch<{ items?: Array<{ word?: string }> }>(
+        settings.serverUrl,
+        `/api/vocab?q=${encodeURIComponent(target)}`,
+        settings.token
+      );
+      if (!res.ok) return { ok: true, data: { saved: false } };
+      const saved = Boolean(
+        res.data.items?.some((item) => (item.word || '').trim().toLowerCase() === target)
+      );
+      return { ok: true, data: { saved } };
+    }
+
     case 'SAVE_VOCAB': {
       return apiFetch(settings.serverUrl, '/api/vocab', settings.token, {
         method: 'POST',

@@ -214,6 +214,13 @@ export class LookupCard {
     } else {
       this.lastResult = res.data;
       this.render({});
+      const wordToCheck =
+        this.sourceLang === 'vi' && res.data.viMeaning ? res.data.viMeaning : res.data.word;
+      void sendBg<{ saved: boolean }>({ type: 'CHECK_VOCAB', word: wordToCheck }).then((chk) => {
+        if (seq !== this.lookupSeq || !chk.ok || !chk.data.saved || this.saved) return;
+        this.saved = true;
+        this.render({});
+      });
     }
     if (rect && !this.pinned) {
       positionHost(this.host, rect);
@@ -380,9 +387,15 @@ export class LookupCard {
           }</div>`
         : '';
 
+      const cefr = r.level?.trim().toUpperCase() || '';
+      const cefrHtml = /^(A1|A2|B1|B2|C1|C2)$/.test(cefr)
+        ? `<span class="el-cefr-badge el-cefr-${cefr.toLowerCase()}" title="Trình độ CEFR">${cefr}</span>`
+        : '';
+
       bodyHtml = `
         <div class="el-word-row">
           <span class="el-word">${escapeHtml(r.word)}</span>
+          ${cefrHtml}
           <button type="button" class="el-speak-btn" id="el-speak" title="Nghe phát âm" aria-label="Nghe phát âm">${ICON_SPEAKER}</button>
         </div>
         ${r.phonetic ? `<div class="el-ipa">${escapeHtml(r.phonetic)}</div>` : ''}
