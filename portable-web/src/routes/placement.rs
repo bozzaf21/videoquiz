@@ -26,6 +26,7 @@ pub fn router() -> Router<SharedState> {
         .route("/api/placement/{id}/answer", post(submit_answer))
         .route("/api/placement/micro-probe", get(get_micro_probe).post(submit_micro_probe))
         .route("/api/placement/history", get(get_history))
+        .route("/api/placement/history/{id}", get(get_history_detail))
         .route("/api/placement/audio/{question_id}", get(get_audio))
 }
 
@@ -613,6 +614,75 @@ async fn get_history(State(state): State<SharedState>, headers: HeaderMap) -> Re
         .collect();
 
     Ok(Json(json!({ "items": items })))
+}
+
+async fn get_history_detail(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Path(session_id): Path<i64>,
+) -> Result<Json<Value>, ApiErr> {
+    let user = require_user(&state, &headers)?;
+    let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+
+    let session_exists: Option<i64> = db
+        .query_row(
+            "SELECT id FROM placement_sessions WHERE id = ?1 AND user_id = ?2",
+            params![session_id, user.id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if session_exists.is_none() {
+        return Err(err(StatusCode::NOT_FOUND, "Không tìm thấy phiên kiểm tra."));
+    }
+
+    let mut stmt = db
+        .prepare(
+            "SELECT a.question_id, a.skill, a.cefr_level, a.user_answer, a.is_correct, a.accuracy, q.prompt_text, q.payload_json
+             FROM placement_answers a
+             JOIN placement_questions q ON q.id = a.question_id
+             WHERE a.session_id = ?1 AND a.user_id = ?2
+             ORDER BY a.id ASC",
+        )
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let answers: Vec<Value> = stmt
+        .query_map(params![session_id, user.id], |r| {
+            let p_json: String = r.get(7)?;
+            let payload: Value = serde_json::from_str(&p_json).unwrap_or_else(|_| json!({}));
+            let correct_answer = payload
+                .get("correct_index")
+                .and_then(|v| v.as_u64())
+                .and_then(|i| payload.get("options").and_then(|o| o.get(i as usize)).and_then(|s| s.as_str()))
+                .or_else(|| payload.get("answer_text").and_then(|s| s.as_str()))
+                .unwrap_or("")
+                .to_string();
+            let raw_ans: String = r.get(3)?;
+            let display_ans = raw_ans
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| payload.get("options").and_then(|o| o.get(i)).and_then(|s| s.as_str()))
+                .map(str::to_string)
+                .unwrap_or(raw_ans);
+            Ok(json!({
+                "question_id": r.get::<_, i64>(0)?,
+                "skill": r.get::<_, String>(1)?,
+                "cefr_level": r.get::<_, i64>(2)?,
+                "user_answer": display_ans,
+                "is_correct": r.get::<_, i64>(4)? != 0,
+                "accuracy": r.get::<_, f64>(5)?,
+                "prompt_text": r.get::<_, String>(6)?,
+                "correct_answer": correct_answer,
+                "explanation": payload.get("explanation").and_then(|s| s.as_str()).unwrap_or(""),
+                "target_word": payload.get("target_word").and_then(|s| s.as_str()),
+            }))
+        })
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .filter_map(Result::ok)
+        .collect();
+
+    Ok(Json(json!({ "session_id": session_id, "answers": answers })))
 }
 
 async fn get_audio(

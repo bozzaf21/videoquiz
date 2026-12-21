@@ -211,6 +211,47 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
             )?;
         }
     }
+    let session_id_notnull: i64 = {
+        let mut stmt = conn.prepare("PRAGMA table_info(placement_answers)")?;
+        let flags: Vec<(String, i64)> = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, i64>(3)?)))?
+            .filter_map(Result::ok)
+            .collect();
+        flags
+            .into_iter()
+            .find(|(name, _)| name == "session_id")
+            .map(|(_, nn)| nn)
+            .unwrap_or(0)
+    };
+    if session_id_notnull != 0 {
+        conn.execute_batch(
+            r#"
+            BEGIN;
+            CREATE TABLE placement_answers_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER,
+                user_id TEXT NOT NULL,
+                question_id INTEGER NOT NULL,
+                skill TEXT NOT NULL,
+                cefr_level INTEGER NOT NULL,
+                user_answer TEXT NOT NULL,
+                is_correct INTEGER NOT NULL,
+                accuracy REAL NOT NULL,
+                theta_after REAL NOT NULL,
+                time_ms INTEGER NOT NULL,
+                answered_at INTEGER NOT NULL
+            );
+            INSERT INTO placement_answers_new
+                SELECT id, session_id, user_id, question_id, skill, cefr_level,
+                       user_answer, is_correct, accuracy, theta_after, time_ms, answered_at
+                FROM placement_answers;
+            DROP TABLE placement_answers;
+            ALTER TABLE placement_answers_new RENAME TO placement_answers;
+            CREATE INDEX IF NOT EXISTS idx_pa_user_q ON placement_answers(user_id, question_id);
+            COMMIT;
+            "#,
+        )?;
+    }
     let _ = conn.execute("UPDATE whisper_jobs SET status = 'pending' WHERE status = 'processing'", []);
     seed_sample_videos(conn)?;
     seed_word_bank(conn)?;

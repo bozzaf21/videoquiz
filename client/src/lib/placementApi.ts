@@ -123,6 +123,24 @@ export interface PlacementHistoryItem {
   completed_at: number;
 }
 
+export interface PlacementHistoryAnswer {
+  question_id: number;
+  skill: PlacementSkill;
+  cefr_level: number;
+  user_answer: string;
+  is_correct: boolean;
+  accuracy: number;
+  prompt_text: string;
+  correct_answer: string;
+  explanation?: string;
+  target_word?: string | null;
+}
+
+export interface PlacementHistoryDetail {
+  session_id: number;
+  answers: PlacementHistoryAnswer[];
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     credentials: 'same-origin',
@@ -164,6 +182,8 @@ export const placementApi = {
     if (Array.isArray(res)) return res;
     return res.items ?? res.history ?? [];
   },
+  getHistoryDetail: (sessionId: number) =>
+    request<PlacementHistoryDetail>(`/api/placement/history/${sessionId}`),
   getMicroProbe: async (): Promise<PlacementQuestion | null> => {
     const res = await request<PlacementQuestion | { question: PlacementQuestion | null } | null>(
       '/api/placement/micro-probe'

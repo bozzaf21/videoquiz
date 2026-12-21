@@ -75,6 +75,8 @@ export function PlacementTest({ onVocabChanged }: PlacementTestProps) {
   const [diffTokens, setDiffTokens] = useState<DiffToken[] | null>(null);
   const [playsUsed, setPlaysUsed] = useState(0);
   const [audioError, setAudioError] = useState('');
+  const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
+  const [audioLoading, setAudioLoading] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const questionStartRef = useRef<number>(Date.now());
 
@@ -111,11 +113,48 @@ export function PlacementTest({ onVocabChanged }: PlacementTestProps) {
     startSession();
   }, [startSession]);
 
+  useEffect(() => {
+    if (!question || question.question_type !== 'dictation') {
+      setAudioBlobUrl(null);
+      setAudioLoading(false);
+      return;
+    }
+    const rawUrl = question.audio_url || getPlacementAudioUrl(question.id);
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setAudioLoading(true);
+    setAudioError('');
+    setAudioBlobUrl(null);
+
+    fetch(rawUrl, { credentials: 'same-origin' })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.blob();
+      })
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setAudioBlobUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setAudioError('Không tải được file âm thanh.');
+      })
+      .finally(() => {
+        if (!cancelled) setAudioLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [question?.id, question?.question_type, question?.audio_url]);
+
   const handlePlayAudio = () => {
-    if (!question || playsUsed >= MAX_AUDIO_PLAYS) return;
+    if (!question || playsUsed >= MAX_AUDIO_PLAYS || audioLoading || !audioBlobUrl) return;
     setAudioError('');
     const el = audioRef.current;
     if (!el) return;
+    el.pause();
     el.currentTime = 0;
     void el
       .play()
@@ -377,7 +416,6 @@ export function PlacementTest({ onVocabChanged }: PlacementTestProps) {
   if (!question) return null;
 
   const isDictation = question.question_type === 'dictation';
-  const audioSrc = question.audio_url || getPlacementAudioUrl(question.id);
   const playsLeft = Math.max(0, MAX_AUDIO_PLAYS - playsUsed);
 
   return (
@@ -423,16 +461,22 @@ export function PlacementTest({ onVocabChanged }: PlacementTestProps) {
             <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
               Nghe và chép lại chính xác câu bạn nghe được:
             </p>
-            <audio ref={audioRef} src={audioSrc} preload="auto" />
+            <audio key={audioBlobUrl ?? 'none'} ref={audioRef} src={audioBlobUrl ?? undefined} preload="auto" />
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={handlePlayAudio}
-                disabled={playsUsed >= MAX_AUDIO_PLAYS}
+                disabled={playsUsed >= MAX_AUDIO_PLAYS || audioLoading || !audioBlobUrl}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
               >
                 <Volume2 className="w-4 h-4" />
-                <span>{playsUsed === 0 ? 'Nghe câu hỏi' : 'Nghe lại'}</span>
+                <span>
+                  {audioLoading
+                    ? 'Đang tải âm thanh...'
+                    : playsUsed === 0
+                      ? 'Nghe câu hỏi'
+                      : 'Nghe lại'}
+                </span>
               </button>
               {audioError && <span className="text-xs text-rose-500">{audioError}</span>}
             </div>
