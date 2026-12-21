@@ -24,7 +24,6 @@ const TRIGGER_COPY: Record<PlacementMode, { title: string; desc: string; cta: st
 export function CefrBanner() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<PlacementStatus | null>(null);
-  const [snoozing, setSnoozing] = useState(false);
   const [showCooldownNote, setShowCooldownNote] = useState(false);
 
   useEffect(() => {
@@ -43,19 +42,6 @@ export function CefrBanner() {
   const inCooldown = status.days_since_last !== null && status.days_since_last < 14;
   const trigger = status.trigger !== 'none' ? status.trigger : null;
   const manualMode: PlacementMode = hasAnchor ? 'full' : 'baseline';
-
-  const handleSnooze = async () => {
-    if (snoozing) return;
-    setSnoozing(true);
-    try {
-      await placementApi.snooze(7);
-      setStatus((prev) => (prev ? { ...prev, trigger: 'none' } : prev));
-    } catch {
-      // keep banner visible if snooze fails
-    } finally {
-      setSnoozing(false);
-    }
-  };
 
   const handleManualClick = () => {
     if (inCooldown && !showCooldownNote) {
@@ -132,14 +118,6 @@ export function CefrBanner() {
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void handleSnooze()}
-              disabled={snoozing}
-              className="px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40 disabled:opacity-50 transition-colors"
-            >
-              Để sau (7 ngày)
-            </button>
             <button
               type="button"
               onClick={() => navigate(`/placement?mode=${trigger}`)}

@@ -295,6 +295,21 @@ struct AnswerBody {
     accuracy: Option<f64>,
 }
 
+fn score_mcq(q: &PlacementQuestion, raw_answer: &str) -> (bool, String) {
+    let correct_answer = q
+        .payload
+        .correct_index
+        .and_then(|i| q.payload.options.get(i))
+        .cloned()
+        .or_else(|| q.payload.answer_text.clone())
+        .unwrap_or_default();
+    let trimmed = raw_answer.trim();
+    let idx = trimmed.parse::<usize>().ok();
+    let is_correct = (idx.is_some() && idx == q.payload.correct_index)
+        || (!correct_answer.is_empty() && trimmed.eq_ignore_ascii_case(correct_answer.trim()));
+    (is_correct, correct_answer)
+}
+
 async fn submit_answer(
     State(state): State<SharedState>,
     headers: HeaderMap,
@@ -335,15 +350,7 @@ async fn submit_answer(
             (ok, acc, ans)
         }
         _ => {
-            let idx = body.answer.trim().parse::<usize>().ok();
-            let ok = idx.is_some() && idx == q.payload.correct_index;
-            let ans = q
-                .payload
-                .correct_index
-                .and_then(|i| q.payload.options.get(i))
-                .cloned()
-                .or_else(|| q.payload.answer_text.clone())
-                .unwrap_or_default();
+            let (ok, ans) = score_mcq(&q, &body.answer);
             (ok, if ok { 1.0 } else { 0.0 }, ans)
         }
     };
@@ -545,17 +552,7 @@ async fn submit_micro_probe(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "Không tìm thấy câu hỏi."))?;
 
-    let correct_answer = q
-        .payload
-        .correct_index
-        .and_then(|i| q.payload.options.get(i))
-        .cloned()
-        .or_else(|| q.payload.answer_text.clone())
-        .unwrap_or_default();
-    let trimmed_ans = body.answer.trim();
-    let idx = trimmed_ans.parse::<usize>().ok();
-    let is_correct = (idx.is_some() && idx == q.payload.correct_index)
-        || (!correct_answer.is_empty() && trimmed_ans.eq_ignore_ascii_case(correct_answer.trim()));
+    let (is_correct, correct_answer) = score_mcq(&q, &body.answer);
 
     let theta_after = passive::record_micro_probe(&db, &user.id, q.cefr_level, is_correct, now)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
