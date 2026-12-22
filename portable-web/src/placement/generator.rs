@@ -489,6 +489,38 @@ fn passes_word_bank_check(conn: &Connection, target_word: Option<&str>, target_l
     true
 }
 
+fn pick_unused_vocab_seeds(conn: &Connection, level: CefrLevel, limit: usize) -> Vec<String> {
+    let mut existing: HashSet<String> = HashSet::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT LOWER(json_extract(payload_json, '$.target_word'))
+         FROM placement_questions
+         WHERE skill = 'vocab' AND json_extract(payload_json, '$.target_word') IS NOT NULL",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            for w in rows.flatten() {
+                existing.insert(w);
+            }
+        }
+    }
+
+    let mut seeds = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT word FROM word_bank WHERE level = ?1 ORDER BY RANDOM() LIMIT 60",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![level.as_str()], |r| r.get::<_, String>(0)) {
+            for w in rows.flatten() {
+                if !existing.contains(&w.to_ascii_lowercase()) {
+                    seeds.push(w);
+                    if seeds.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    seeds
+}
+
 /// Calls Groq/Gemini to generate a batch of questions and persists them to `placement_questions`.
 pub async fn refill_skill_batch(
     state: &SharedState,
@@ -498,7 +530,30 @@ pub async fn refill_skill_batch(
     count: usize,
 ) -> usize {
     let level = CefrLevel::from_u8(cefr_level);
-    let prompt = build_batch_prompt(skill, level, count);
+    let prompt = if skill == Skill::Vocab {
+        let seeds = state
+            .db
+            .lock()
+            .ok()
+            .map(|conn| pick_unused_vocab_seeds(&conn, level, 10))
+            .unwrap_or_default();
+        if seeds.is_empty() {
+            build_batch_prompt(skill, level, count)
+        } else {
+            format!(
+                "Generate {} English vocabulary placement MCQ questions at CEFR level {}.\n\
+                 Pick {} distinct words from this Oxford 5000 seed list: [{}].\n\
+                 Prefer contextual fill-in-the-blank sentences or meaning-in-context questions (avoid bare translation-only prompts).\n\
+                 Return JSON only: {{\"questions\":[{{\"prompt_text\":\"...\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correct_index\":0,\"explanation\":\"short Vietnamese explanation\",\"target_word\":\"exact word from list\"}}]}}",
+                count,
+                level.as_str(),
+                count,
+                seeds.join(", ")
+            )
+        }
+    } else {
+        build_batch_prompt(skill, level, count)
+    };
     let Some(val) = call_llm_json(&state.http, api_key, &prompt).await else {
         return 0;
     };
@@ -632,8 +687,8 @@ impl Drop for RefillGuard {
     }
 }
 
-/// Spawns a non-blocking, rate-limit-friendly background refill for `grammar`, `reading`,
-/// and `listening` across `center_level - 1 ..= center_level + 1` (prioritizing `center_level`).
+/// Spawns a non-blocking, rate-limit-friendly background refill for `vocab`, `grammar`,
+/// `reading`, and `listening` across `center_level - 1 ..= center_level + 1` (prioritizing `center_level`).
 pub fn spawn_pool_refill(state: SharedState, user_id: String, api_key: String, center_level: u8) {
     if api_key.trim().is_empty() {
         return;
@@ -648,7 +703,7 @@ pub fn spawn_pool_refill(state: SharedState, user_id: String, api_key: String, c
         let _guard = RefillGuard;
         let min_lvl = center_level.saturating_sub(1).max(1);
         let max_lvl = (center_level + 1).min(6);
-        let skills = [Skill::Grammar, Skill::Reading, Skill::Listening];
+        let skills = [Skill::Vocab, Skill::Grammar, Skill::Reading, Skill::Listening];
 
         let mut needed: Vec<(Skill, u8)> = Vec::new();
         if let Ok(conn) = state.db.lock() {
@@ -663,7 +718,7 @@ pub fn spawn_pool_refill(state: SharedState, user_id: String, api_key: String, c
 
         // Prioritize the user's current estimated level and cap burst size per trigger.
         needed.sort_by_key(|&(_, lvl)| lvl.abs_diff(center_level));
-        needed.truncate(3);
+        needed.truncate(4);
 
         for (idx, (skill, lvl)) in needed.into_iter().enumerate() {
             if idx > 0 {
