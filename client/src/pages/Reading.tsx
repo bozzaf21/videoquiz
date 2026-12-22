@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, BookOpenText, Loader2, Moon, Pause, Play, Plus, Repeat, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { api, type ReadingArticle } from '../lib/api';
+import { formatTime } from '../lib/diff';
 import { placementApi } from '../lib/placementApi';
 import { ClickableSubtitle } from '../components/ClickableSubtitle';
 import { WordPopover } from '../components/WordPopover';
@@ -36,6 +37,8 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [rate, setRate] = useState(1);
   const [isLoop, setIsLoop] = useState(false);
@@ -151,6 +154,8 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       audioRef.current.currentTime = 0;
     }
     setAudioLoading(false);
+    setCurrentTime(0);
+    setDuration(0);
     setAudioUrl(activeId && audioCacheRef.current[activeId] ? audioCacheRef.current[activeId] : null);
   }, [activeId]);
 
@@ -518,12 +523,48 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                   </select>
                 </label>
 
+                {audioUrl && (
+                  <div className="w-full sm:w-auto sm:flex-1 sm:min-w-[180px] flex items-center gap-2.5 px-1">
+                    <span className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400 tabular-nums shrink-0">
+                      {formatTime(currentTime)}
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={duration || 0}
+                      step={0.1}
+                      value={Math.min(currentTime, duration || 0)}
+                      disabled={duration <= 0}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setCurrentTime(next);
+                        if (audioRef.current) audioRef.current.currentTime = next;
+                      }}
+                      aria-label="Tua âm thanh"
+                      className="flex-1 h-1.5 rounded-full appearance-none bg-neutral-200 dark:bg-neutral-700 accent-indigo-500 cursor-pointer disabled:opacity-40"
+                    />
+                    <span className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400 tabular-nums shrink-0">
+                      {duration > 0 ? formatTime(duration) : '--:--'}
+                    </span>
+                  </div>
+                )}
+
                 <audio
                   ref={audioRef}
                   src={audioUrl ?? undefined}
-                  controls={Boolean(audioUrl)}
                   loop={isLoop}
-                  onTimeUpdate={() => checkSleepExpiry()}
+                  onLoadedMetadata={(e) => {
+                    const d = e.currentTarget.duration;
+                    if (Number.isFinite(d) && d > 0) setDuration(d);
+                  }}
+                  onDurationChange={(e) => {
+                    const d = e.currentTarget.duration;
+                    if (Number.isFinite(d) && d > 0) setDuration(d);
+                  }}
+                  onTimeUpdate={(e) => {
+                    setCurrentTime(e.currentTarget.currentTime);
+                    checkSleepExpiry();
+                  }}
                   onCanPlay={() => setAudioLoading(false)}
                   onPlay={() => {
                     setAudioLoading(false);
@@ -537,7 +578,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                     setAudioUrl(null);
                     playSpeechFallback();
                   }}
-                  className={audioUrl ? 'h-8 flex-1 min-w-[200px]' : 'hidden'}
+                  className="hidden"
                 />
               </div>
 
