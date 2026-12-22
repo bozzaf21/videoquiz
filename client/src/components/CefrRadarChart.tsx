@@ -17,7 +17,7 @@ const VIEW_W = 360;
 const VIEW_H = 320;
 const CX = VIEW_W / 2;
 const CY = VIEW_H / 2 + 2;
-const MAX_R = 104;
+const MAX_R = 92;
 
 export function CefrRadarChart({ axes, ghostValues, ghostLabel }: CefrRadarChartProps) {
   const filterId = useId();
@@ -212,7 +212,7 @@ export function CefrRadarChart({ axes, ghostValues, ghostLabel }: CefrRadarChart
           const isStatus = axis.group === 'status';
           const isActive = activeKey === axis.key;
           const pt = mainSeg.points[i];
-          const labelPt = polarPoint(CX, CY, MAX_R + 28, i, count);
+          const labelPt = polarPoint(CX, CY, MAX_R + 22, i, count);
           const missingPt = polarPoint(CX, CY, MAX_R * 0.56, i, count);
           const anchor =
             Math.abs(labelPt.x - CX) < 12
