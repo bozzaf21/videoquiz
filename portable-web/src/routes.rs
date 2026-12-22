@@ -2266,7 +2266,7 @@ async fn review_vocab(State(state): State<SharedState>, headers: HeaderMap) -> R
 
     let mut new_items = Vec::new();
     if new_limit > 0 {
-        let target_rank = placement::get_user_target_rank(&db, &user.id);
+        let target_rank = crate::placement::get_user_target_rank(&db, &user.id);
         let mut new_stmt = db
             .prepare(&format!(
                 "{} WHERE v.user_id = ?1 AND v.status = 'new' AND v.next_review IS NULL
@@ -2622,7 +2622,7 @@ async fn list_word_bank(
 
     let mut page_vals = vals;
     let order_sql = if level == "RECOMMENDED" {
-        let target_rank = placement::get_user_target_rank(&db, &user.id);
+        let target_rank = crate::placement::get_user_target_rank(&db, &user.id);
         page_vals.push(rusqlite::types::Value::Integer(target_rank));
         let rank_idx = page_vals.len();
         // Match real lookup_cache key prefixes (deep:v1:, dict:v2:, gemini:v6:<word>::*)
