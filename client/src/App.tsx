@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
@@ -20,28 +20,25 @@ function AnimatedRoutes({
   onVocabChanged: () => void;
   onOpenSettings: () => void;
 }) {
-  const { pathname } = useLocation();
   return (
-    <div key={pathname} className="page-enter">
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/watch/:id" element={<Watch onVocabChanged={onVocabChanged} />} />
-        <Route path="/vocab" element={<Vocab onVocabChanged={onVocabChanged} />} />
-        <Route path="/reading" element={<Reading onVocabChanged={onVocabChanged} />} />
-        <Route path="/review" element={<Review onVocabChanged={onVocabChanged} />} />
-        <Route path="/placement" element={<PlacementTest onVocabChanged={onVocabChanged} />} />
-        <Route path="/placement/history" element={<PlacementHistory />} />
-        <Route
-          path="/lookup"
-          element={
-            <Lookup
-              onVocabChanged={onVocabChanged}
-              onOpenSettings={onOpenSettings}
-            />
-          }
-        />
-      </Routes>
-    </div>
+    <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="/watch/:id" element={<Watch onVocabChanged={onVocabChanged} />} />
+      <Route path="/vocab" element={<Vocab onVocabChanged={onVocabChanged} />} />
+      <Route path="/reading" element={<Reading onVocabChanged={onVocabChanged} />} />
+      <Route path="/review" element={<Review onVocabChanged={onVocabChanged} />} />
+      <Route path="/placement" element={<PlacementTest onVocabChanged={onVocabChanged} />} />
+      <Route path="/placement/history" element={<PlacementHistory />} />
+      <Route
+        path="/lookup"
+        element={
+          <Lookup
+            onVocabChanged={onVocabChanged}
+            onOpenSettings={onOpenSettings}
+          />
+        }
+      />
+    </Routes>
   );
 }
 

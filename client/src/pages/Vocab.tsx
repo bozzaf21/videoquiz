@@ -43,6 +43,7 @@ interface VocabProps {
 
 export function Vocab({ onVocabChanged }: VocabProps) {
   const [tab, setTab] = useState<'personal' | 'bank'>('personal');
+  const [bankVisited, setBankVisited] = useState(false);
   const [items, setItems] = useState<VocabItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'all' | VocabItem['status']>('all');
@@ -108,7 +109,10 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           </button>
           <button
             type="button"
-            onClick={() => setTab('bank')}
+            onClick={() => {
+              setBankVisited(true);
+              setTab('bank');
+            }}
             className={`relative z-10 px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors duration-200 ${
               tab === 'bank'
                 ? 'text-neutral-950 dark:text-white'
@@ -120,12 +124,12 @@ export function Vocab({ onVocabChanged }: VocabProps) {
         </div>
       </div>
 
-      {tab === 'bank' ? (
-        <div key="bank" className="page-enter">
+      {bankVisited && (
+        <div className={tab === 'bank' ? undefined : 'hidden'}>
           <WordBankPanel onVocabChanged={onVocabChanged} />
         </div>
-      ) : (
-        <div key="personal" className="page-enter space-y-6">
+      )}
+      <div className={tab === 'personal' ? 'space-y-6' : 'hidden'}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1.5">
               {(['all', 'new', 'learning', 'mastered'] as const).map((st) => (
@@ -253,8 +257,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           })}
         </div>
       )}
-        </div>
-      )}
+      </div>
     </main>
   );
 }

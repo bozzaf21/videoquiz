@@ -16,6 +16,11 @@ pub struct AppState {
 pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         r#"
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA temp_store = MEMORY;
+        PRAGMA cache_size = -4000;
+        PRAGMA busy_timeout = 5000;
         PRAGMA foreign_keys = ON;
         CREATE TABLE IF NOT EXISTS videos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -253,6 +258,17 @@ pub fn init_db(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     let _ = conn.execute("UPDATE whisper_jobs SET status = 'pending' WHERE status = 'processing'", []);
+    conn.execute_batch(
+        r#"
+        CREATE INDEX IF NOT EXISTS idx_word_bank_lower ON word_bank(lower(word));
+        CREATE INDEX IF NOT EXISTS idx_vocab_user_lower ON vocab_items(user_id, lower(word));
+        CREATE INDEX IF NOT EXISTS idx_vocab_user_status_review ON vocab_items(user_id, status, next_review);
+        CREATE INDEX IF NOT EXISTS idx_reading_articles_user ON reading_articles(user_id, id);
+        CREATE INDEX IF NOT EXISTS idx_lookup_cache_updated ON lookup_cache(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_placement_sessions_user ON placement_sessions(user_id, status, completed_at, id);
+        CREATE INDEX IF NOT EXISTS idx_placement_answers_session ON placement_answers(session_id);
+        "#,
+    )?;
     seed_sample_videos(conn)?;
     seed_word_bank(conn)?;
     Ok(())

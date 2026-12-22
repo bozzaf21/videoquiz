@@ -1,3 +1,5 @@
+import { cachedFetch, clearSwrCache, invalidateSwrPrefix } from './swrCache';
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -146,47 +148,78 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getMe: () => request<{ user: AuthUser | null }>('/api/auth/me'),
-  login: (username: string, password: string) =>
-    request<{ user: AuthUser }>('/api/auth/login', {
+  getMe: async () => {
+    const res = await request<{ user: AuthUser | null }>('/api/auth/me');
+    if (!res.user) clearSwrCache();
+    return res;
+  },
+  login: async (username: string, password: string) => {
+    const res = await request<{ user: AuthUser }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
-    }),
-  register: (username: string, password: string) =>
-    request<{ user: AuthUser }>('/api/auth/register', {
+    });
+    clearSwrCache();
+    return res;
+  },
+  register: async (username: string, password: string) => {
+    const res = await request<{ user: AuthUser }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
-    }),
-  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
-  getVideos: () => request<{ videos: Video[] }>('/api/videos'),
+    });
+    clearSwrCache();
+    return res;
+  },
+  logout: async () => {
+    const res = await request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+    clearSwrCache();
+    return res;
+  },
+  getVideos: () => cachedFetch('videos', () => request<{ videos: Video[] }>('/api/videos'), 30_000),
   getVideo: (id: number) =>
-    request<{
-      video: Video;
-      segments: Segment[];
-      progress: ProgressEntry[];
-      whisperStatus?: { total: number; done: number; failed?: number; preparing?: boolean; error?: string } | null;
-    }>(`/api/videos/${id}`),
-  importVideo: (payload: { url: string; title?: string; subtitleText?: string; lang?: string; useWhisper?: boolean }) =>
-    request<{ video: Video; alreadyExists?: boolean; segmentCount?: number; whisperChunks?: number }>('/api/videos/import', {
+    cachedFetch(
+      `videos:${id}`,
+      () =>
+        request<{
+          video: Video;
+          segments: Segment[];
+          progress: ProgressEntry[];
+          whisperStatus?: { total: number; done: number; failed?: number; preparing?: boolean; error?: string } | null;
+        }>(`/api/videos/${id}`),
+      30_000
+    ),
+  importVideo: async (payload: { url: string; title?: string; subtitleText?: string; lang?: string; useWhisper?: boolean }) => {
+    const res = await request<{ video: Video; alreadyExists?: boolean; segmentCount?: number; whisperChunks?: number }>('/api/videos/import', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-  deleteVideo: (id: number) => request<{ deleted: boolean }>(`/api/videos/${id}`, { method: 'DELETE' }),
+    });
+    invalidateSwrPrefix('videos');
+    return res;
+  },
+  deleteVideo: async (id: number) => {
+    const res = await request<{ deleted: boolean }>(`/api/videos/${id}`, { method: 'DELETE' });
+    invalidateSwrPrefix('videos');
+    return res;
+  },
   lookupWord: (word: string, sentence?: string) => {
     const params = new URLSearchParams({ word });
     if (sentence) params.set('sentence', sentence);
-    return request<LookupResponse>(`/api/lookup?${params.toString()}`);
+    const qs = params.toString();
+    return cachedFetch(`lookup:${qs}`, () => request<LookupResponse>(`/api/lookup?${qs}`), 300_000);
   },
-  translateSentence: (text: string, mode: 'google' | 'gemini' = 'google', context?: string) =>
-    request<{ translation: string }>(
-      `/api/lookup/translate?text=${encodeURIComponent(text)}${mode === 'gemini' ? '&mode=gemini' : ''}${
-        context ? `&context=${encodeURIComponent(context)}` : ''
-      }`
-    ),
+  translateSentence: (text: string, mode: 'google' | 'gemini' = 'google', context?: string) => {
+    const url = `/api/lookup/translate?text=${encodeURIComponent(text)}${mode === 'gemini' ? '&mode=gemini' : ''}${
+      context ? `&context=${encodeURIComponent(context)}` : ''
+    }`;
+    return cachedFetch(`translate:${mode}:${text}:${context ?? ''}`, () => request<{ translation: string }>(url), 300_000);
+  },
   getDeepRecent: () =>
-    request<{ items: Array<{ term: string; result: DeepLookupEntry }> }>('/api/lookup/deep/recent'),
-  deepLookup: (term: string) =>
-    request<{
+    cachedFetch(
+      'lookup:deep:recent',
+      () => request<{ items: Array<{ term: string; result: DeepLookupEntry }> }>('/api/lookup/deep/recent'),
+      60_000
+    ),
+  deepLookup: async (term: string) => {
+    const res = await request<{
       ok: boolean;
       cached?: boolean;
       code?: string;
@@ -196,29 +229,53 @@ export const api = {
     }>('/api/lookup/deep', {
       method: 'POST',
       body: JSON.stringify({ term }),
-    }),
+    });
+    if (res.ok) invalidateSwrPrefix('lookup:deep:recent');
+    return res;
+  },
   getVocab: (status?: string, q?: string) => {
     const params = new URLSearchParams();
     if (status && status !== 'all') params.set('status', status);
     if (q?.trim()) params.set('q', q.trim());
     const qs = params.toString();
-    return request<{ items: VocabItem[] }>(`/api/vocab${qs ? `?${qs}` : ''}`);
+    return cachedFetch(
+      `vocab:list:${qs}`,
+      () => request<{ items: VocabItem[] }>(`/api/vocab${qs ? `?${qs}` : ''}`),
+      60_000
+    );
   },
   getReviewQueue: () =>
-    request<{ dueCount: number; newCount: number; readyCount: number; items: VocabItem[] }>('/api/vocab/review'),
-  submitReview: (id: number, rating: SrsRating) =>
-    request<{ item: VocabItem }>(`/api/vocab/${id}/review`, {
+    cachedFetch(
+      'vocab:review',
+      () => request<{ dueCount: number; newCount: number; readyCount: number; items: VocabItem[] }>('/api/vocab/review'),
+      30_000
+    ),
+  submitReview: async (id: number, rating: SrsRating) => {
+    const res = await request<{ item: VocabItem }>(`/api/vocab/${id}/review`, {
       method: 'POST',
       body: JSON.stringify({ rating }),
-    }),
-  saveVocab: (payload: Partial<VocabItem> & { word: string }) =>
-    request<{ item: VocabItem }>('/api/vocab', { method: 'POST', body: JSON.stringify(payload) }),
-  updateVocabStatus: (id: number, status: VocabItem['status']) =>
-    request<{ item: VocabItem }>(`/api/vocab/${id}`, {
+    });
+    invalidateSwrPrefix('vocab:', 'bank:', 'quests', 'placement:status');
+    return res;
+  },
+  saveVocab: async (payload: Partial<VocabItem> & { word: string }) => {
+    const res = await request<{ item: VocabItem }>('/api/vocab', { method: 'POST', body: JSON.stringify(payload) });
+    invalidateSwrPrefix('vocab:', 'bank:', 'quests', 'placement:status');
+    return res;
+  },
+  updateVocabStatus: async (id: number, status: VocabItem['status']) => {
+    const res = await request<{ item: VocabItem }>(`/api/vocab/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
-    }),
-  deleteVocab: (id: number) => request<{ deleted: boolean }>(`/api/vocab/${id}`, { method: 'DELETE' }),
+    });
+    invalidateSwrPrefix('vocab:', 'bank:', 'quests', 'placement:status');
+    return res;
+  },
+  deleteVocab: async (id: number) => {
+    const res = await request<{ deleted: boolean }>(`/api/vocab/${id}`, { method: 'DELETE' });
+    invalidateSwrPrefix('vocab:', 'bank:', 'quests', 'placement:status');
+    return res;
+  },
   getWordBank: (params: {
     tier?: string;
     level?: string;
@@ -234,66 +291,104 @@ export const api = {
     if (params.search) q.set('search', params.search);
     if (params.page) q.set('page', String(params.page));
     if (params.limit) q.set('limit', String(params.limit));
-    return request<{
-      items: WordBankItem[];
-      total: number;
-      page: number;
-      limit: number;
-      hasMore: boolean;
-    }>(`/api/word-bank?${q.toString()}`);
+    const qs = q.toString();
+    return cachedFetch(
+      `bank:list:${qs}`,
+      () =>
+        request<{
+          items: WordBankItem[];
+          total: number;
+          page: number;
+          limit: number;
+          hasMore: boolean;
+        }>(`/api/word-bank?${qs}`),
+      60_000
+    );
   },
   getWordBankStats: () =>
-    request<{
-      tiers: Record<string, WordBankTierStats>;
-      daily?: { limit: number; used: number; remaining: number };
-    }>('/api/word-bank/stats'),
-  setWordBankDailyLimit: (limit: number) =>
-    request<{ limit: number }>('/api/word-bank/daily-limit', {
+    cachedFetch(
+      'bank:stats',
+      () =>
+        request<{
+          tiers: Record<string, WordBankTierStats>;
+          daily?: { limit: number; used: number; remaining: number };
+        }>('/api/word-bank/stats'),
+      60_000
+    ),
+  setWordBankDailyLimit: async (limit: number) => {
+    const res = await request<{ limit: number }>('/api/word-bank/daily-limit', {
       method: 'POST',
       body: JSON.stringify({ limit }),
-    }),
-  getDailyQuests: () => request<DailyQuestsResponse>('/api/daily-quests'),
-  getReadings: () => request<{ items: ReadingArticle[] }>('/api/reading'),
-  createReading: (payload: { title?: string; level?: string; content: string }) =>
-    request<{ item: ReadingArticle }>('/api/reading', {
+    });
+    invalidateSwrPrefix('bank:stats');
+    return res;
+  },
+  getDailyQuests: () => cachedFetch('quests', () => request<DailyQuestsResponse>('/api/daily-quests'), 30_000),
+  getReadings: () => cachedFetch('readings', () => request<{ items: ReadingArticle[] }>('/api/reading'), 60_000),
+  createReading: async (payload: { title?: string; level?: string; content: string }) => {
+    const res = await request<{ item: ReadingArticle }>('/api/reading', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-  generateReading: (level = 'B1') =>
-    request<{ item: ReadingArticle }>('/api/reading/generate', {
+    });
+    invalidateSwrPrefix('readings', 'placement:status');
+    return res;
+  },
+  generateReading: async (level = 'B1') => {
+    const res = await request<{ item: ReadingArticle }>('/api/reading/generate', {
       method: 'POST',
       body: JSON.stringify({ level }),
-    }),
-  deleteReading: (id: number) =>
-    request<{ deleted: boolean }>(`/api/reading/${id}`, { method: 'DELETE' }),
+    });
+    invalidateSwrPrefix('readings', 'placement:status');
+    return res;
+  },
+  deleteReading: async (id: number) => {
+    const res = await request<{ deleted: boolean }>(`/api/reading/${id}`, { method: 'DELETE' });
+    invalidateSwrPrefix('readings');
+    return res;
+  },
   getWordBankDetail: (word: string) =>
-    request<{
-      ok: boolean;
-      cached: boolean;
-      meta: { word: string; pos: string; level: string; tier: string; status: string };
-      result: DeepLookupEntry;
-    }>(`/api/word-bank/${encodeURIComponent(word)}`),
-  addVocabFromBank: (
+    cachedFetch(
+      `bank:detail:${word.toLowerCase()}`,
+      () =>
+        request<{
+          ok: boolean;
+          cached: boolean;
+          meta: { word: string; pos: string; level: string; tier: string; status: string };
+          result: DeepLookupEntry;
+        }>(`/api/word-bank/${encodeURIComponent(word)}`),
+      300_000
+    ),
+  addVocabFromBank: async (
     word: string,
     status: 'learning' | 'mastered' = 'learning',
     markKnown = false
-  ) =>
-    request<{ item: VocabItem }>('/api/vocab/from-bank', {
+  ) => {
+    const res = await request<{ item: VocabItem }>('/api/vocab/from-bank', {
       method: 'POST',
       body: JSON.stringify({ word, status, mark_known: markKnown || undefined }),
-    }),
-  saveProgress: (payload: {
+    });
+    invalidateSwrPrefix('vocab:', 'bank:', 'quests', 'placement:status');
+    return res;
+  },
+  saveProgress: async (payload: {
     video_id: number;
     segment_idx: number;
     mode: 'dictation' | 'shadowing';
     score: number;
-  }) => request<{ saved: boolean; score: number }>('/api/progress', { method: 'POST', body: JSON.stringify(payload) }),
-  getSettings: () => request<{ hasGeminiKey: boolean }>('/api/settings'),
-  saveSettings: (geminiApiKey: string) =>
-    request<{ hasGeminiKey: boolean }>('/api/settings', {
+  }) => {
+    const res = await request<{ saved: boolean; score: number }>('/api/progress', { method: 'POST', body: JSON.stringify(payload) });
+    invalidateSwrPrefix('videos', `videos:${payload.video_id}`, 'quests', 'placement:status');
+    return res;
+  },
+  getSettings: () => cachedFetch('settings', () => request<{ hasGeminiKey: boolean }>('/api/settings'), 300_000),
+  saveSettings: async (geminiApiKey: string) => {
+    const res = await request<{ hasGeminiKey: boolean }>('/api/settings', {
       method: 'POST',
       body: JSON.stringify({ geminiApiKey }),
-    }),
+    });
+    invalidateSwrPrefix('settings');
+    return res;
+  },
   checkUpdate: () =>
     request<{
       currentVersion: string;

@@ -13,7 +13,8 @@ import {
   Sun,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { AuthUser } from '../lib/api';
+import { api, type AuthUser } from '../lib/api';
+import { placementApi } from '../lib/placementApi';
 
 interface NavbarProps {
   vocabCount?: number;
@@ -31,6 +32,24 @@ const NAV_ITEMS = [
   { to: '/vocab', label: 'Sổ từ vựng', mobileLabel: 'Sổ từ', icon: BookMarked },
   { to: '/review', label: 'Ôn tập', mobileLabel: 'Ôn tập', icon: Sparkles },
 ] as const;
+
+function prefetchRoute(to: string): void {
+  if (to === '/') {
+    void api.getVideos().catch(() => {});
+    void api.getDailyQuests().catch(() => {});
+    void placementApi.getStatus().catch(() => {});
+  } else if (to === '/lookup') {
+    void api.getDeepRecent().catch(() => {});
+  } else if (to === '/reading') {
+    void api.getReadings().catch(() => {});
+    void placementApi.getStatus().catch(() => {});
+  } else if (to === '/vocab') {
+    void api.getVocab().catch(() => {});
+    void api.getWordBankStats().catch(() => {});
+  } else if (to === '/review') {
+    void api.getReviewQueue().catch(() => {});
+  }
+}
 
 export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, onOpenSettings }: NavbarProps) {
   const { pathname } = useLocation();
@@ -124,6 +143,8 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
                 <Link
                   key={to}
                   to={to}
+                  onPointerEnter={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   ref={(el) => {
                     desktopItemRefs.current[to] = el;
                   }}
@@ -235,6 +256,7 @@ export function Navbar({ vocabCount, reviewCount, user, onOpenAuth, onLogout, on
               <Link
                 key={to}
                 to={to}
+                onPointerDown={() => prefetchRoute(to)}
                 className={`relative z-10 min-h-[52px] rounded-xl flex flex-col items-center justify-center gap-1 px-1 transition-colors duration-200 active:scale-95 ${
                   active
                     ? isReview

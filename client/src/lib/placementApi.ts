@@ -1,3 +1,5 @@
+import { cachedFetch, invalidateSwrPrefix } from './swrCache';
+
 export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 export type PlacementSkill = 'vocab' | 'grammar' | 'listening' | 'reading';
 export type PlacementMode = 'baseline' | 'mini' | 'full';
@@ -159,31 +161,49 @@ export function getPlacementAudioUrl(questionId: number): string {
 }
 
 export const placementApi = {
-  getStatus: () => request<PlacementStatus>('/api/placement/status'),
-  snooze: (days = 7) =>
-    request<PlacementSnoozeResponse>('/api/placement/snooze', {
+  getStatus: () =>
+    cachedFetch('placement:status', () => request<PlacementStatus>('/api/placement/status'), 60_000),
+  snooze: async (days = 7) => {
+    const res = await request<PlacementSnoozeResponse>('/api/placement/snooze', {
       method: 'POST',
       body: JSON.stringify({ days }),
-    }),
+    });
+    invalidateSwrPrefix('placement:status');
+    return res;
+  },
   start: (mode: PlacementMode) =>
     request<PlacementStartResponse>('/api/placement/start', {
       method: 'POST',
       body: JSON.stringify({ mode }),
     }),
-  answer: (sessionId: number, payload: PlacementAnswerPayload) =>
-    request<PlacementAnswerResponse>(`/api/placement/${sessionId}/answer`, {
+  answer: async (sessionId: number, payload: PlacementAnswerPayload) => {
+    const res = await request<PlacementAnswerResponse>(`/api/placement/${sessionId}/answer`, {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-  getHistory: async (): Promise<PlacementHistoryItem[]> => {
-    const res = await request<PlacementHistoryItem[] | { items?: PlacementHistoryItem[]; history?: PlacementHistoryItem[] }>(
-      '/api/placement/history'
-    );
-    if (Array.isArray(res)) return res;
-    return res.items ?? res.history ?? [];
+    });
+    if (res.finished) {
+      invalidateSwrPrefix('placement:status', 'placement:history');
+    }
+    return res;
   },
+  getHistory: (): Promise<PlacementHistoryItem[]> =>
+    cachedFetch(
+      'placement:history',
+      async () => {
+        const res = await request<PlacementHistoryItem[] | { items?: PlacementHistoryItem[]; history?: PlacementHistoryItem[] }>(
+          '/api/placement/history'
+        );
+        if (Array.isArray(res)) return res;
+        return res.items ?? res.history ?? [];
+      },
+      120_000
+    ),
   getHistoryDetail: (sessionId: number) =>
-    request<PlacementHistoryDetail>(`/api/placement/history/${sessionId}`),
+    cachedFetch(
+      `placement:history:${sessionId}`,
+      () => request<PlacementHistoryDetail>(`/api/placement/history/${sessionId}`),
+      300_000
+    ),
   getMicroProbe: async (): Promise<PlacementQuestion | null> => {
     const res = await request<PlacementQuestion | { question: PlacementQuestion | null } | null>(
       '/api/placement/micro-probe'
@@ -192,9 +212,12 @@ export const placementApi = {
     if ('question' in res) return res.question ?? null;
     return res;
   },
-  submitMicroProbe: (payload: MicroProbeSubmitPayload) =>
-    request<MicroProbeSubmitResponse>('/api/placement/micro-probe', {
+  submitMicroProbe: async (payload: MicroProbeSubmitPayload) => {
+    const res = await request<MicroProbeSubmitResponse>('/api/placement/micro-probe', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+    invalidateSwrPrefix('placement:status');
+    return res;
+  },
 };
