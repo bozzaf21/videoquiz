@@ -228,7 +228,12 @@ pub fn generate_vocab_mcq(
         let mut lstmt = conn.prepare(
             "SELECT w.word, w.pos, l.payload
              FROM lookup_cache l
-             JOIN word_bank w ON LOWER(l.word) = LOWER(w.word)
+             JOIN word_bank w ON (
+               l.word = 'deep:v1:' || lower(w.word)
+               OR l.word = 'dict:v2:' || lower(w.word)
+               OR (l.word >= 'gemini:v6:' || lower(w.word) || '::'
+                   AND l.word < 'gemini:v6:' || lower(w.word) || ':;')
+             )
              WHERE w.level = ?1
              ORDER BY RANDOM()
              LIMIT 40",
@@ -249,7 +254,12 @@ pub fn generate_vocab_mcq(
                 continue;
             }
             if let Ok(val) = serde_json::from_str::<Value>(&row.2) {
-                if let Some(vi) = val.get("viMeaning").and_then(|v| v.as_str()).map(str::trim) {
+                if let Some(vi) = val
+                    .get("viMeaning")
+                    .or_else(|| val.get("meaning"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                {
                     if !vi.is_empty() {
                         pool.push((row.0, row.1, vi.to_string()));
                     }

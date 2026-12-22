@@ -9,7 +9,7 @@ pub const WEEK_SECS: f64 = 604_800.0;
 pub const CACHE_TTL_SECS: i64 = 600;
 pub const MICRO_PROBE_COOLDOWN_SECS: i64 = 48 * 3_600;
 pub const GRAMMAR_PROBE_MAX_AGE_SECS: i64 = 45 * DAY_SECS;
-pub const STALE_SIGMA_THRESHOLD: f64 = 0.50;
+pub const STALE_SIGMA_THRESHOLD: f64 = 0.55;
 pub const DEFAULT_ANCHOR_SIGMA: f64 = 0.35;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -672,13 +672,13 @@ mod tests {
     fn test_effective_sigma_and_is_stale() {
         assert!((effective_sigma(0.35, None, 1000) - 2.0).abs() < 1e-9);
         assert!((effective_sigma(0.35, Some(1000), 1000) - 0.35).abs() < 1e-9);
-        // After 9 weeks: sqrt(0.35^2 + 0.015 * 9) = sqrt(0.1225 + 0.135) = sqrt(0.2575) ~= 0.5074
-        let nine_weeks = 9 * 7 * DAY_SECS;
-        let eff = effective_sigma(0.35, Some(0), nine_weeks);
-        assert!((eff - (0.35_f64 * 0.35 + 0.015 * 9.0).sqrt()).abs() < 1e-9);
+        // After 13 weeks: sqrt(0.35^2 + 0.015 * 13) = sqrt(0.3175) ~= 0.5635
+        let thirteen_weeks = 13 * 7 * DAY_SECS;
+        let eff = effective_sigma(0.35, Some(0), thirteen_weeks);
+        assert!((eff - (0.35_f64 * 0.35 + 0.015 * 13.0).sqrt()).abs() < 1e-9);
         assert!(is_stale(eff));
-        assert!(!is_stale(0.49));
-        assert!(is_stale(0.50));
+        assert!(!is_stale(0.54));
+        assert!(is_stale(0.55));
     }
 
     #[test]

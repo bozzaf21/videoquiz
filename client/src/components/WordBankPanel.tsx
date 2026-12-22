@@ -166,10 +166,13 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
       const wLower = word.toLowerCase();
       setSessionWords((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: nextStatus } : x)));
       setItems((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: nextStatus } : x)));
+      if (status === 'unlearned' && nextStatus === 'mastered') {
+        setTotal((t) => Math.max(0, t - 1));
+      }
       loadStats();
       onVocabChanged();
     },
-    [loadStats, onVocabChanged]
+    [loadStats, onVocabChanged, status]
   );
 
   useEffect(() => {
