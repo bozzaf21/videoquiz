@@ -84,10 +84,10 @@ export function CefrBanner() {
               <button
                 type="button"
                 onClick={() => navigate('/placement/history')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 text-xs font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-medium hover:bg-indigo-100/80 dark:hover:bg-indigo-900/50 transition-colors"
               >
                 <History className="w-3.5 h-3.5" />
-                <span>Lịch sử</span>
+                <span>Bảng chỉ số</span>
               </button>
             )}
             <button

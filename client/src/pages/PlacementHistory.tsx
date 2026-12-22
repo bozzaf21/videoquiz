@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, BookmarkPlus, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
+import { CefrStatusWindow } from '../components/CefrStatusWindow';
 import {
   placementApi,
   type PlacementHistoryAnswer,
@@ -138,7 +139,10 @@ export function PlacementHistory() {
           </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+        <div className="space-y-6">
+          <CefrStatusWindow sessions={sessions} />
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
           <aside className="space-y-2">
             {sessions.map((s) => {
               const active = s.id === selectedId;
@@ -282,6 +286,7 @@ export function PlacementHistory() {
               </div>
             )}
           </section>
+        </div>
         </div>
       )}
     </main>
