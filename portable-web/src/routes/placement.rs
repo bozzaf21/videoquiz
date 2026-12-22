@@ -416,7 +416,34 @@ async fn submit_answer(
 
     // Finish session & persist anchor.
     let estimated_cefr = cat::cefr_from_theta(theta_after);
-    let skill_scores = compute_skill_scores(&db, session_id);
+    let mut skill_scores = compute_skill_scores(&db, session_id);
+    if mode == TestMode::Mini {
+        let prev_scores_json: Option<String> = db
+            .query_row(
+                "SELECT skill_scores_json FROM placement_sessions
+                 WHERE user_id = ?1 AND status = 'completed' AND skill_scores_json IS NOT NULL
+                 ORDER BY CASE WHEN mode IN ('baseline', 'full') THEN 0 ELSE 1 END ASC, completed_at DESC, id DESC
+                 LIMIT 1",
+                params![user.id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if let Some(prev_json) = prev_scores_json {
+            if let Ok(prev_map) = serde_json::from_str::<HashMap<String, f64>>(&prev_json) {
+                let mut blended = prev_map.clone();
+                for (skill, new_val) in skill_scores {
+                    let val = match prev_map.get(&skill) {
+                        Some(old_val) => ((0.7 * old_val + 0.3 * new_val) * 100.0).round() / 100.0,
+                        None => new_val,
+                    };
+                    blended.insert(skill, val);
+                }
+                skill_scores = blended;
+            }
+        }
+    }
     let skill_scores_json = serde_json::to_string(&skill_scores).unwrap_or_else(|_| "{}".to_string());
     let prev_profile = passive::load_or_create_profile(&db, &user.id, now)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

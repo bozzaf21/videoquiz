@@ -2628,10 +2628,9 @@ async fn list_word_bank(
         // Match real lookup_cache key prefixes (deep:v1:, dict:v2:, gemini:v6:<word>::*)
         format!(
             "CASE
-               WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END) = ?{r} THEN 0
-               WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END) = ?{r} + 1 THEN 1
-               WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END) > ?{r} + 1 THEN 2
-               ELSE 3
+               WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END) >= ?{r}
+                 THEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END) - ?{r}
+               ELSE 10 + (?{r} - (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END))
              END ASC,
              CASE
                WHEN EXISTS (

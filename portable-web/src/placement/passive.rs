@@ -210,7 +210,7 @@ pub fn load_or_create_profile(
 
 pub fn compute_activity_counts(conn: &Connection, user_id: &str) -> rusqlite::Result<ActivityCounts> {
     let vocab_7d: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM vocab_items WHERE user_id = ?1 AND interval_days >= 7.0",
+        "SELECT COUNT(*) FROM vocab_items WHERE user_id = ?1 AND interval_days >= 7.0 AND repetition_count >= 2",
         params![user_id],
         |r| r.get(0),
     )?;
@@ -277,12 +277,18 @@ fn estimate_vocab_pillar(conn: &Connection, user_id: &str) -> rusqlite::Result<O
         return Ok(None);
     }
 
-    // Negative signal: recently looked-up words not yet retained (interval < 7) lower that level's weight.
+    // Negative signal: recently looked-up words (last 30 days) not yet retained (interval < 7).
     let mut lookup_penalties = [0.0f64; 7];
     let mut lookup_stmt = conn.prepare(
-        "SELECT LOWER(l.word), w.level
+        "SELECT LOWER(w.word), w.level
          FROM lookup_cache l
-         JOIN word_bank w ON LOWER(l.word) = LOWER(w.word)
+         JOIN word_bank w ON (
+           l.word = 'deep:v1:' || lower(w.word)
+           OR l.word = 'dict:v2:' || lower(w.word)
+           OR (l.word >= 'gemini:v6:' || lower(w.word) || '::'
+               AND l.word < 'gemini:v6:' || lower(w.word) || ':;')
+         )
+         WHERE l.updated_at >= datetime('now', '-30 days')
          ORDER BY l.updated_at DESC
          LIMIT 100",
     )?;

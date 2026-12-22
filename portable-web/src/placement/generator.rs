@@ -352,7 +352,7 @@ async fn call_llm_json(http: &reqwest::Client, api_key: &str, prompt: &str) -> O
                 .post("https://api.groq.com/openai/v1/chat/completions")
                 .header("Authorization", format!("Bearer {}", api_key))
                 .json(&body)
-                .timeout(Duration::from_secs(20))
+                .timeout(Duration::from_secs(8))
                 .send()
                 .await
             else {
@@ -400,7 +400,7 @@ async fn call_llm_json(http: &reqwest::Client, api_key: &str, prompt: &str) -> O
             .post(url)
             .header("x-goog-api-key", api_key)
             .json(&body)
-            .timeout(Duration::from_secs(20))
+            .timeout(Duration::from_secs(8))
             .send()
             .await
         else {
