@@ -42,7 +42,6 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   const [sleepEndAt, setSleepEndAt] = useState<number | null>(null);
   const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioCacheRef = useRef<Record<number, string>>({});
   const userChangedLevelRef = useRef(false);
 
   useEffect(() => {
@@ -110,10 +109,6 @@ export function Reading({ onVocabChanged }: ReadingProps) {
 
   const handleDelete = async (id: number) => {
     await api.deleteReading(id).catch(() => {});
-    if (audioCacheRef.current[id]) {
-      URL.revokeObjectURL(audioCacheRef.current[id]);
-      delete audioCacheRef.current[id];
-    }
     setArticles((prev) => {
       const next = prev.filter((a) => a.id !== id);
       if (activeId === id) {
@@ -150,7 +145,8 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
-    setAudioUrl(activeId && audioCacheRef.current[activeId] ? audioCacheRef.current[activeId] : null);
+    setAudioLoading(false);
+    setAudioUrl(null);
   }, [activeId]);
 
   useEffect(() => {
@@ -174,11 +170,31 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   useEffect(() => {
     return () => {
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      Object.values(audioCacheRef.current).forEach((u) => URL.revokeObjectURL(u));
     };
   }, []);
 
-  const handleToggleAudio = async () => {
+  const playSpeechFallback = useCallback(() => {
+    if (!active || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    const start = () => {
+      if (synth.paused) synth.resume();
+      const u = new SpeechSynthesisUtterance(active.content);
+      u.lang = 'en-US';
+      u.rate = rate;
+      u.onend = () => setTtsPlaying(false);
+      u.onerror = () => setTtsPlaying(false);
+      setTtsPlaying(true);
+      synth.speak(u);
+    };
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+      window.setTimeout(start, 30);
+    } else {
+      start();
+    }
+  }, [active, rate]);
+
+  const handleToggleAudio = () => {
     if (!active || audioLoading) return;
 
     if (ttsPlaying && 'speechSynthesis' in window) {
@@ -187,44 +203,30 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       return;
     }
 
-    if (audioUrl && audioRef.current) {
-      if (playing) {
-        audioRef.current.pause();
-      } else {
-        audioRef.current.playbackRate = rate;
-        void audioRef.current.play();
-      }
+    const el = audioRef.current;
+    if (!el) return;
+
+    if (audioUrl && playing) {
+      el.pause();
       return;
     }
 
-    setAudioLoading(true);
-    try {
-      const res = await fetch(`/api/reading/${active.id}/audio`, { credentials: 'same-origin' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      const objUrl = URL.createObjectURL(blob);
-      audioCacheRef.current[active.id] = objUrl;
-      setAudioUrl(objUrl);
-      setTimeout(() => {
-        if (audioRef.current) {
-          audioRef.current.playbackRate = rate;
-          void audioRef.current.play();
-        }
-      }, 40);
-    } catch {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(active.content);
-        u.lang = 'en-US';
-        u.rate = rate;
-        u.onend = () => setTtsPlaying(false);
-        u.onerror = () => setTtsPlaying(false);
-        setTtsPlaying(true);
-        window.speechSynthesis.speak(u);
-      }
-    } finally {
-      setAudioLoading(false);
+    const nextUrl = audioUrl ?? `/api/reading/${active.id}/audio`;
+    if (!audioUrl) {
+      setAudioLoading(true);
+      setAudioUrl(nextUrl);
+      el.src = nextUrl;
     }
+
+    // Call play() synchronously inside the click gesture so mobile browsers don't block it.
+    el.playbackRate = rate;
+    el.play()
+      .then(() => setAudioLoading(false))
+      .catch(() => {
+        setAudioLoading(false);
+        setAudioUrl(null);
+        playSpeechFallback();
+      });
   };
 
   return (
@@ -501,19 +503,27 @@ export function Reading({ onVocabChanged }: ReadingProps) {
                   </select>
                 </label>
 
-                {audioUrl && (
-                  <audio
-                    ref={audioRef}
-                    src={audioUrl}
-                    controls
-                    loop={isLoop}
-                    onTimeUpdate={() => checkSleepExpiry()}
-                    onPlay={() => setPlaying(true)}
-                    onPause={() => setPlaying(false)}
-                    onEnded={() => setPlaying(false)}
-                    className="h-8 flex-1 min-w-[200px]"
-                  />
-                )}
+                <audio
+                  ref={audioRef}
+                  src={audioUrl ?? undefined}
+                  controls={Boolean(audioUrl)}
+                  loop={isLoop}
+                  onTimeUpdate={() => checkSleepExpiry()}
+                  onCanPlay={() => setAudioLoading(false)}
+                  onPlay={() => {
+                    setAudioLoading(false);
+                    setPlaying(true);
+                  }}
+                  onPause={() => setPlaying(false)}
+                  onEnded={() => setPlaying(false)}
+                  onError={() => {
+                    if (!audioUrl) return;
+                    setAudioLoading(false);
+                    setAudioUrl(null);
+                    playSpeechFallback();
+                  }}
+                  className={audioUrl ? 'h-8 flex-1 min-w-[200px]' : 'hidden'}
+                />
               </div>
 
               {active.targetWords.length > 0 && (
