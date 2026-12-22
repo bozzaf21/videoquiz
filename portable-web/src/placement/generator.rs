@@ -544,6 +544,7 @@ pub async fn refill_skill_batch(
                 "Generate {} English vocabulary placement MCQ questions at CEFR level {}.\n\
                  Pick {} distinct words from this Oxford 5000 seed list: [{}].\n\
                  Prefer contextual fill-in-the-blank sentences or meaning-in-context questions (avoid bare translation-only prompts).\n\
+                 Ensure strictly ONE option fits both grammar and meaning; do NOT use antonyms (like raise/lower) as distractors unless the sentence has a clear context clue that locks the answer.\n\
                  Return JSON only: {{\"questions\":[{{\"prompt_text\":\"...\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correct_index\":0,\"explanation\":\"short Vietnamese explanation\",\"target_word\":\"exact word from list\"}}]}}",
                 count,
                 level.as_str(),

@@ -2948,9 +2948,93 @@ async fn generate_reading(
         .unwrap_or_default()
         .trim()
         .to_ascii_uppercase();
-    let target_level = match raw_level.as_str() {
-        "A1" | "A2" | "B1" | "B2" | "C1" | "C2" => raw_level,
-        _ => "B1".to_string(),
+
+    let (target_level, words): (String, Vec<String>) = {
+        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
+        let target_level = match raw_level.as_str() {
+            "A1" | "A2" | "B1" | "B2" | "C1" | "C2" => raw_level,
+            _ => {
+                let rank = crate::placement::get_user_target_rank(&db, &user.id);
+                crate::placement::CefrLevel::from_u8(rank as u8).as_str().to_string()
+            }
+        };
+
+        let mut recent_words: std::collections::HashSet<String> = std::collections::HashSet::new();
+        if let Ok(mut rstmt) = db.prepare(
+            "SELECT target_words FROM reading_articles WHERE user_id = ?1 ORDER BY id DESC LIMIT 5",
+        ) {
+            if let Ok(rows) = rstmt.query_map(params![user.id], |r| r.get::<_, String>(0)) {
+                for raw in rows.flatten() {
+                    if let Ok(arr) = serde_json::from_str::<Vec<String>>(&raw) {
+                        for w in arr {
+                            let lw = w.trim().to_ascii_lowercase();
+                            if !lw.is_empty() {
+                                recent_words.insert(lw);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut list: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        let mut all_vocab: Vec<String> = Vec::new();
+        if let Ok(mut stmt) = db.prepare(
+            "SELECT word FROM vocab_items WHERE user_id = ?1 AND status != 'mastered' ORDER BY RANDOM() LIMIT 60",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![user.id], |r| r.get::<_, String>(0)) {
+                all_vocab = rows.filter_map(Result::ok).collect();
+            }
+        }
+
+        // 1. Prefer unmastered vocab not used in the last 5 reading articles.
+        for w in &all_vocab {
+            let lw = w.trim().to_ascii_lowercase();
+            if !lw.is_empty() && !recent_words.contains(&lw) && seen.insert(lw) {
+                list.push(w.clone());
+                if list.len() >= 8 {
+                    break;
+                }
+            }
+        }
+        // 2. Backfill from any remaining unmastered vocab_items if < 8.
+        if list.len() < 8 {
+            for w in &all_vocab {
+                let lw = w.trim().to_ascii_lowercase();
+                if !lw.is_empty() && seen.insert(lw) {
+                    list.push(w.clone());
+                    if list.len() >= 8 {
+                        break;
+                    }
+                }
+            }
+        }
+        // 3. Backfill from word_bank at target CEFR level (excluding mastered words).
+        if list.len() < 8 {
+            let wb_level = if target_level == "C2" { "C1" } else { target_level.as_str() };
+            if let Ok(mut wb_stmt) = db.prepare(
+                "SELECT wb.word FROM word_bank wb
+                 LEFT JOIN vocab_items vi ON vi.user_id = ?1 AND lower(vi.word) = lower(wb.word)
+                 WHERE wb.level = ?2 AND (vi.id IS NULL OR vi.status != 'mastered')
+                 ORDER BY RANDOM() LIMIT 24",
+            ) {
+                if let Ok(rows) = wb_stmt.query_map(params![user.id, wb_level], |r| r.get::<_, String>(0)) {
+                    for w in rows.flatten() {
+                        let lw = w.trim().to_ascii_lowercase();
+                        if !lw.is_empty() && seen.insert(lw) {
+                            list.push(w);
+                            if list.len() >= 8 {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        (target_level, list)
     };
 
     let (word_count, style_note) = match target_level.as_str() {
@@ -2960,30 +3044,6 @@ async fn generate_reading(
         "B2" => ("140-180", "natural B2 upper-intermediate English: varied sentence structures, clear arguments or storytelling, useful collocations"),
         "C1" => ("160-200", "refined C1 advanced English: sophisticated cohesion, nuanced expressions, and rich natural phrasing"),
         _ => ("170-220", "polished C2 proficient English: nuanced tone, advanced idioms/structures, publication-quality style"),
-    };
-
-    let words: Vec<String> = {
-        let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
-        let mut stmt = db
-            .prepare("SELECT word FROM vocab_items WHERE user_id = ?1 AND status IN ('new', 'learning') ORDER BY RANDOM() LIMIT 8")
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        let mut list: Vec<String> = stmt
-            .query_map(params![user.id], |r| r.get::<_, String>(0))
-            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-            .filter_map(Result::ok)
-            .collect();
-        if list.len() < 3 {
-            let wb_level = if target_level == "C2" { "C1" } else { target_level.as_str() };
-            let mut wb_stmt = db
-                .prepare("SELECT word FROM word_bank WHERE level = ?1 ORDER BY RANDOM() LIMIT 6")
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            list = wb_stmt
-                .query_map(params![wb_level], |r| r.get::<_, String>(0))
-                .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-                .filter_map(Result::ok)
-                .collect();
-        }
-        list
     };
 
     let prompt = format!(

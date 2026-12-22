@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, BookOpenText, Loader2, Moon, Pause, Play, Plus, Repeat, Sparkles, Trash2, Volume2 } from 'lucide-react';
 import { api, type ReadingArticle } from '../lib/api';
+import { placementApi } from '../lib/placementApi';
 import { ClickableSubtitle } from '../components/ClickableSubtitle';
 import { WordPopover } from '../components/WordPopover';
 import { MicroProbeCard } from '../components/MicroProbeCard';
@@ -42,6 +43,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCacheRef = useRef<Record<number, string>>({});
+  const userChangedLevelRef = useRef(false);
 
   useEffect(() => {
     Promise.all([api.getReadings(), api.getVocab()])
@@ -52,7 +54,22 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+
+    const fromUrl = searchParams.get('level')?.toUpperCase();
+    const hasSavedLevel = Boolean(localStorage.getItem('echoline_reading_level'));
+    if (!fromUrl && !hasSavedLevel) {
+      placementApi
+        .getStatus()
+        .then((s) => {
+          if (userChangedLevelRef.current) return;
+          const levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+          const fallback = levels[Math.min(5, Math.max(0, Math.round(s.passive_theta) - 1))];
+          const next = s.anchor_cefr ?? fallback;
+          if (next) setGenLevel(next);
+        })
+        .catch(() => {});
+    }
+  }, [searchParams]);
 
   const handleGenerate = async () => {
     if (generating) return;
@@ -235,6 +252,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
               value={genLevel}
               onChange={(e) => {
                 const next = e.target.value;
+                userChangedLevelRef.current = true;
                 setGenLevel(next);
                 localStorage.setItem('echoline_reading_level', next);
               }}
