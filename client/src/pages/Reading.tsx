@@ -42,6 +42,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   const [sleepEndAt, setSleepEndAt] = useState<number | null>(null);
   const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCacheRef = useRef<Record<number, string>>({});
   const userChangedLevelRef = useRef(false);
 
   useEffect(() => {
@@ -109,6 +110,10 @@ export function Reading({ onVocabChanged }: ReadingProps) {
 
   const handleDelete = async (id: number) => {
     await api.deleteReading(id).catch(() => {});
+    if (audioCacheRef.current[id]) {
+      URL.revokeObjectURL(audioCacheRef.current[id]);
+      delete audioCacheRef.current[id];
+    }
     setArticles((prev) => {
       const next = prev.filter((a) => a.id !== id);
       if (activeId === id) {
@@ -146,7 +151,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
       audioRef.current.currentTime = 0;
     }
     setAudioLoading(false);
-    setAudioUrl(null);
+    setAudioUrl(activeId && audioCacheRef.current[activeId] ? audioCacheRef.current[activeId] : null);
   }, [activeId]);
 
   useEffect(() => {
@@ -170,6 +175,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
   useEffect(() => {
     return () => {
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      Object.values(audioCacheRef.current).forEach((u) => URL.revokeObjectURL(u));
     };
   }, []);
 
@@ -194,7 +200,7 @@ export function Reading({ onVocabChanged }: ReadingProps) {
     }
   }, [active, rate]);
 
-  const handleToggleAudio = () => {
+  const handleToggleAudio = async () => {
     if (!active || audioLoading) return;
 
     if (ttsPlaying && 'speechSynthesis' in window) {
@@ -204,29 +210,38 @@ export function Reading({ onVocabChanged }: ReadingProps) {
     }
 
     const el = audioRef.current;
-    if (!el) return;
-
-    if (audioUrl && playing) {
-      el.pause();
+    if (audioUrl && el) {
+      if (playing) {
+        el.pause();
+      } else {
+        el.playbackRate = rate;
+        el.play().catch((err) => {
+          if (err?.name !== 'AbortError') playSpeechFallback();
+        });
+      }
       return;
     }
 
-    const nextUrl = audioUrl ?? `/api/reading/${active.id}/audio`;
-    if (!audioUrl) {
-      setAudioLoading(true);
-      setAudioUrl(nextUrl);
-      el.src = nextUrl;
+    setAudioLoading(true);
+    try {
+      const res = await fetch(`/api/reading/${active.id}/audio`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      audioCacheRef.current[active.id] = objUrl;
+      setAudioUrl(objUrl);
+      if (audioRef.current) {
+        audioRef.current.src = objUrl;
+        audioRef.current.playbackRate = rate;
+        audioRef.current.play().catch(() => {
+          // User can tap Play on the rendered seekable audio bar if autoplay is blocked.
+        });
+      }
+    } catch {
+      playSpeechFallback();
+    } finally {
+      setAudioLoading(false);
     }
-
-    // Call play() synchronously inside the click gesture so mobile browsers don't block it.
-    el.playbackRate = rate;
-    el.play()
-      .then(() => setAudioLoading(false))
-      .catch(() => {
-        setAudioLoading(false);
-        setAudioUrl(null);
-        playSpeechFallback();
-      });
   };
 
   return (
