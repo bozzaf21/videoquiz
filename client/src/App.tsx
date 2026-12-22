@@ -59,8 +59,8 @@ export function App() {
 
   const refreshVocabCount = useCallback(() => {
     api
-      .getVocab()
-      .then((res) => setVocabCount(res.items.length))
+      .getVocab('all', undefined, { limit: 1 })
+      .then((res) => setVocabCount(res.total ?? res.items.length))
       .catch(() => {});
     api
       .getReviewQueue()

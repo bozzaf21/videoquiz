@@ -44,7 +44,7 @@ function prefetchRoute(to: string): void {
     void api.getReadings().catch(() => {});
     void placementApi.getStatus().catch(() => {});
   } else if (to === '/vocab') {
-    void api.getVocab().catch(() => {});
+    void api.getVocab('all', undefined, { limit: 40, offset: 0 }).catch(() => {});
     void api.getWordBankStats().catch(() => {});
   } else if (to === '/review') {
     void api.getReviewQueue().catch(() => {});

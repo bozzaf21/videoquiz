@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Clock, Search, Trash2, Volume2 } from 'lucide-react';
+import { BookOpen, Clock, Loader2, Search, Trash2, Volume2 } from 'lucide-react';
 import { api, type VocabItem } from '../lib/api';
 import { speakWord } from '../lib/audio';
 import { WordBankPanel } from '../components/WordBankPanel';
@@ -37,6 +37,8 @@ const STATUS_LABELS: Record<VocabItem['status'], { label: string; cls: string; n
   },
 };
 
+const PAGE_SIZE = 40;
+
 interface VocabProps {
   onVocabChanged: () => void;
 }
@@ -45,19 +47,71 @@ export function Vocab({ onVocabChanged }: VocabProps) {
   const [tab, setTab] = useState<'personal' | 'bank'>('personal');
   const [bankVisited, setBankVisited] = useState(false);
   const [items, setItems] = useState<VocabItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | VocabItem['status']>('all');
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => window.clearTimeout(id);
+  }, [query]);
 
   useEffect(() => {
     if (tab !== 'personal') return;
+    let cancelled = false;
     setLoading(true);
     api
-      .getVocab(statusFilter, query)
-      .then((res) => setItems(res.items))
+      .getVocab(statusFilter, debouncedQuery, { limit: PAGE_SIZE, offset: 0 })
+      .then((res) => {
+        if (cancelled) return;
+        setItems(res.items);
+        setTotal(res.total ?? res.items.length);
+        setHasMore(Boolean(res.hasMore));
+      })
       .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [tab, statusFilter, query]);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, statusFilter, debouncedQuery]);
+
+  const loadMore = useCallback(() => {
+    if (loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    api
+      .getVocab(statusFilter, debouncedQuery, { limit: PAGE_SIZE, offset: items.length })
+      .then((res) => {
+        setItems((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...res.items.filter((x) => !seen.has(x.id))];
+        });
+        setTotal(res.total ?? items.length + res.items.length);
+        setHasMore(Boolean(res.hasMore));
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false));
+  }, [debouncedQuery, hasMore, items.length, loading, loadingMore, statusFilter]);
+
+  useEffect(() => {
+    if (tab !== 'personal' || !hasMore) return;
+    const el = sentinelRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) loadMore();
+      },
+      { rootMargin: '200px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, loadMore, tab]);
 
   const speak = (item: VocabItem) => {
     speakWord(item.word, item.audio_url);
@@ -72,6 +126,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
 
   const handleDelete = async (id: number) => {
     setItems((prev) => prev.filter((x) => x.id !== id));
+    setTotal((prev) => Math.max(0, prev - 1));
     await api.deleteVocab(id);
     onVocabChanged();
   };
@@ -160,7 +215,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
             </div>
           </div>
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <p className="text-sm text-neutral-500 dark:text-neutral-400 py-8">Đang tải sổ từ...</p>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-neutral-300 dark:border-neutral-800 p-12 text-center space-y-2">
@@ -170,7 +225,8 @@ export function Vocab({ onVocabChanged }: VocabProps) {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-4">
+        <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
           {items.map((item) => {
             const st = STATUS_LABELS[item.status];
             return (
@@ -255,6 +311,25 @@ export function Vocab({ onVocabChanged }: VocabProps) {
               </div>
             );
           })}
+        </div>
+
+        {hasMore && (
+          <div ref={sentinelRef} className="flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-60 transition-colors"
+            >
+              {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>
+                {loadingMore
+                  ? 'Đang tải thêm...'
+                  : `Xem thêm (còn ${Math.max(0, total - items.length)} từ)`}
+              </span>
+            </button>
+          </div>
+        )}
         </div>
       )}
       </div>

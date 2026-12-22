@@ -233,14 +233,19 @@ export const api = {
     if (res.ok) invalidateSwrPrefix('lookup:deep:recent');
     return res;
   },
-  getVocab: (status?: string, q?: string) => {
+  getVocab: (status?: string, q?: string, opts?: { limit?: number; offset?: number }) => {
     const params = new URLSearchParams();
     if (status && status !== 'all') params.set('status', status);
     if (q?.trim()) params.set('q', q.trim());
+    if (typeof opts?.limit === 'number') params.set('limit', String(opts.limit));
+    if (typeof opts?.offset === 'number' && opts.offset > 0) params.set('offset', String(opts.offset));
     const qs = params.toString();
     return cachedFetch(
       `vocab:list:${qs}`,
-      () => request<{ items: VocabItem[] }>(`/api/vocab${qs ? `?${qs}` : ''}`),
+      () =>
+        request<{ items: VocabItem[]; total?: number; hasMore?: boolean }>(
+          `/api/vocab${qs ? `?${qs}` : ''}`
+        ),
       60_000
     );
   },

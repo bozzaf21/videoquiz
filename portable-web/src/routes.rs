@@ -2358,31 +2358,62 @@ async fn list_vocab(
     let status = q.get("status").map(String::as_str).unwrap_or("");
     let search = q.get("q").map(|s| s.trim().to_lowercase()).unwrap_or_default();
     let valid_status = matches!(status, "new" | "learning" | "mastered");
+    let limit = q
+        .get("limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .map(|n| n.clamp(1, 200));
+    let offset = q
+        .get("offset")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0)
+        .max(0);
 
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
-    let mut sql = format!("{} WHERE v.user_id = ?1", VOCAB_SELECT);
+    let mut where_sql = String::from(" WHERE v.user_id = ?1");
     let mut args: Vec<String> = vec![user.id];
     if valid_status {
         args.push(status.to_string());
-        sql.push_str(&format!(" AND v.status = ?{}", args.len()));
+        where_sql.push_str(&format!(" AND v.status = ?{}", args.len()));
     }
     if !search.is_empty() {
         args.push(format!("%{}%", search));
         let idx = args.len();
-        sql.push_str(&format!(
+        where_sql.push_str(&format!(
             " AND (LOWER(v.word) LIKE ?{idx} OR LOWER(v.meaning) LIKE ?{idx} OR LOWER(v.vi_meaning) LIKE ?{idx})"
         ));
     }
-    sql.push_str(" ORDER BY v.created_at DESC, v.id DESC");
+
+    let params_ref: Vec<&dyn rusqlite::ToSql> = args.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+    let total: i64 = db
+        .query_row(
+            &format!("SELECT COUNT(*) FROM vocab_items v{}", where_sql),
+            params_ref.as_slice(),
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    let mut sql = format!("{}{} ORDER BY v.created_at DESC, v.id DESC", VOCAB_SELECT, where_sql);
+    let mut query_args: Vec<Box<dyn rusqlite::ToSql>> = args
+        .iter()
+        .map(|s| Box::new(s.clone()) as Box<dyn rusqlite::ToSql>)
+        .collect();
+    if let Some(lim) = limit {
+        query_args.push(Box::new(lim));
+        let lim_idx = query_args.len();
+        query_args.push(Box::new(offset));
+        let off_idx = query_args.len();
+        sql.push_str(&format!(" LIMIT ?{} OFFSET ?{}", lim_idx, off_idx));
+    }
 
     let mut stmt = db.prepare(&sql).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let params_ref: Vec<&dyn rusqlite::ToSql> = args.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+    let query_refs: Vec<&dyn rusqlite::ToSql> = query_args.iter().map(|b| b.as_ref()).collect();
     let items: Vec<Value> = stmt
-        .query_map(params_ref.as_slice(), row_to_vocab)
+        .query_map(query_refs.as_slice(), row_to_vocab)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .filter_map(Result::ok)
         .collect();
-    Ok(Json(json!({ "items": items })))
+    let has_more = limit.is_some() && (offset + items.len() as i64) < total;
+    Ok(Json(json!({ "items": items, "total": total, "hasMore": has_more })))
 }
 
 #[derive(Deserialize)]
