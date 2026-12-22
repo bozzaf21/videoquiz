@@ -156,7 +156,33 @@ export function Reading({ onVocabChanged }: ReadingProps) {
     setAudioLoading(false);
     setCurrentTime(0);
     setDuration(0);
-    setAudioUrl(activeId && audioCacheRef.current[activeId] ? audioCacheRef.current[activeId] : null);
+    if (!activeId) {
+      setAudioUrl(null);
+      return;
+    }
+    if (audioCacheRef.current[activeId]) {
+      setAudioUrl(audioCacheRef.current[activeId]);
+      return;
+    }
+    setAudioUrl(null);
+    let cancelled = false;
+    fetch(`/api/reading/${activeId}/audio`, { credentials: 'same-origin' })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.blob();
+      })
+      .then((blob) => {
+        if (cancelled) return;
+        const objUrl = URL.createObjectURL(blob);
+        audioCacheRef.current[activeId] = objUrl;
+        setAudioUrl(objUrl);
+      })
+      .catch(() => {
+        // Ignore preload error; clicking Play will retry or fall back to TTS.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeId]);
 
   useEffect(() => {
