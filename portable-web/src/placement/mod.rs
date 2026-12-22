@@ -238,3 +238,22 @@ pub struct PlacementSummary {
     pub skill_scores: HashMap<String, f64>,
     pub anchor_delta: Option<f64>,
 }
+
+/// Shared CEFR target rank (1=A1 .. 6=C2) from user_cefr_profile.
+/// Prefers anchor_cefr, falls back to rounded passive_theta, defaults to 1 (A1).
+pub fn get_user_target_rank(conn: &rusqlite::Connection, user_id: &str) -> i64 {
+    let row: Option<(Option<String>, f64)> = conn
+        .query_row(
+            "SELECT anchor_cefr, passive_theta FROM user_cefr_profile WHERE user_id = ?1",
+            rusqlite::params![user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    match row {
+        Some((Some(ref cefr), _)) => CefrLevel::from_str_lossy(cefr)
+            .map(|c| c.as_u8() as i64)
+            .unwrap_or(1),
+        Some((None, theta)) => theta.round().clamp(1.0, 6.0) as i64,
+        None => 1,
+    }
+}

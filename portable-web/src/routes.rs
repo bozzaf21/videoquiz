@@ -2238,10 +2238,11 @@ fn row_to_vocab(r: &rusqlite::Row) -> rusqlite::Result<Value> {
         "video_title": r.get::<_, Option<String>>(20)?,
         "youtube_id": r.get::<_, Option<String>>(21)?,
         "source": r.get::<_, String>(22)?,
+        "cefr_level": r.get::<_, Option<String>>(23)?,
     }))
 }
 
-const VOCAB_SELECT: &str = "SELECT v.id, v.user_id, v.word, v.phonetic, v.part_of_speech, v.meaning, v.vi_meaning, v.audio_url, v.example_sentence, v.video_id, v.timestamp_start, v.timestamp_end, v.status, v.box, v.interval_days, v.ease_factor, v.last_reviewed, v.next_review, v.repetition_count, v.created_at, vid.title AS video_title, vid.youtube_id AS youtube_id, v.source FROM vocab_items v LEFT JOIN videos vid ON vid.id = v.video_id";
+const VOCAB_SELECT: &str = "SELECT v.id, v.user_id, v.word, v.phonetic, v.part_of_speech, v.meaning, v.vi_meaning, v.audio_url, v.example_sentence, v.video_id, v.timestamp_start, v.timestamp_end, v.status, v.box, v.interval_days, v.ease_factor, v.last_reviewed, v.next_review, v.repetition_count, v.created_at, vid.title AS video_title, vid.youtube_id AS youtube_id, v.source, wb.level AS cefr_level FROM vocab_items v LEFT JOIN videos vid ON vid.id = v.video_id LEFT JOIN word_bank wb ON lower(wb.word) = lower(v.word)";
 
 async fn review_vocab(State(state): State<SharedState>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
     let user = require_user(&state, &headers)?;
@@ -2265,14 +2266,27 @@ async fn review_vocab(State(state): State<SharedState>, headers: HeaderMap) -> R
 
     let mut new_items = Vec::new();
     if new_limit > 0 {
+        let target_rank = placement::get_user_target_rank(&db, &user.id);
         let mut new_stmt = db
             .prepare(&format!(
-                "{} WHERE v.user_id = ?1 AND v.status = 'new' AND v.next_review IS NULL ORDER BY v.created_at DESC, v.id DESC LIMIT ?2",
+                "{} WHERE v.user_id = ?1 AND v.status = 'new' AND v.next_review IS NULL
+                 ORDER BY
+                   CASE
+                     WHEN wb.level IS NULL THEN 2
+                     WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 9 END)
+                          BETWEEN ?2 AND ?2 + 1 THEN 0
+                     WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 9 END)
+                          < ?2 THEN 1
+                     ELSE 3
+                   END ASC,
+                   v.created_at DESC,
+                   v.id DESC
+                 LIMIT ?3",
                 VOCAB_SELECT
             ))
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         new_items = new_stmt
-            .query_map(params![user.id, new_limit as i64], row_to_vocab)
+            .query_map(params![user.id, target_rank, new_limit as i64], row_to_vocab)
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
             .filter_map(Result::ok)
             .collect();
@@ -2581,8 +2595,8 @@ async fn list_word_bank(
         vals.push(rusqlite::types::Value::Text(tier.to_string()));
         where_sql.push_str(&format!(" AND wb.tier = ?{}", vals.len()));
     }
-    if !level.is_empty() && level != "ALL" {
-        vals.push(rusqlite::types::Value::Text(level));
+    if !level.is_empty() && level != "ALL" && level != "RECOMMENDED" {
+        vals.push(rusqlite::types::Value::Text(level.clone()));
         where_sql.push_str(&format!(" AND wb.level = ?{}", vals.len()));
     }
     if !search.is_empty() {
@@ -2607,6 +2621,34 @@ async fn list_word_bank(
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let mut page_vals = vals;
+    let order_sql = if level == "RECOMMENDED" {
+        let target_rank = placement::get_user_target_rank(&db, &user.id);
+        page_vals.push(rusqlite::types::Value::Integer(target_rank));
+        let rank_idx = page_vals.len();
+        // Match real lookup_cache key prefixes (deep:v1:, dict:v2:, gemini:v6:<word>::*)
+        format!(
+            "CASE
+               WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END) = ?{r} THEN 0
+               WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END) = ?{r} + 1 THEN 1
+               WHEN (CASE upper(wb.level) WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 WHEN 'C2' THEN 6 ELSE 7 END) > ?{r} + 1 THEN 2
+               ELSE 3
+             END ASC,
+             CASE
+               WHEN EXISTS (
+                 SELECT 1 FROM lookup_cache lc
+                 WHERE lc.word = 'deep:v1:' || lower(wb.word)
+                    OR lc.word = 'dict:v2:' || lower(wb.word)
+                    OR (lc.word >= 'gemini:v6:' || lower(wb.word) || '::'
+                        AND lc.word < 'gemini:v6:' || lower(wb.word) || ':;')
+               ) THEN 0
+               ELSE 1
+             END ASC,
+             ((wb.id * 2654435761) & 2147483647) ASC",
+            r = rank_idx
+        )
+    } else {
+        "CASE wb.level WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 ELSE 6 END ASC, lower(wb.word) ASC".to_string()
+    };
     page_vals.push(rusqlite::types::Value::Integer(limit));
     let lim_idx = page_vals.len();
     page_vals.push(rusqlite::types::Value::Integer(offset));
@@ -2618,9 +2660,9 @@ async fn list_word_bank(
                 EXISTS(SELECT 1 FROM lookup_cache lc WHERE lc.word = 'deep:v1:' || lower(wb.word)) AS is_cached
          FROM word_bank wb
          LEFT JOIN vocab_items vi ON vi.user_id = ?1 AND lower(vi.word) = lower(wb.word){}
-         ORDER BY CASE wb.level WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 WHEN 'B2' THEN 4 WHEN 'C1' THEN 5 ELSE 6 END ASC, lower(wb.word) ASC
+         ORDER BY {}
          LIMIT ?{} OFFSET ?{}",
-        where_sql, lim_idx, off_idx
+        where_sql, order_sql, lim_idx, off_idx
     );
     let refs_page: Vec<&dyn rusqlite::ToSql> = page_vals.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
     let mut stmt = db
@@ -3158,6 +3200,7 @@ async fn get_word_bank_detail(
 struct FromBankBody {
     word: Option<String>,
     status: Option<String>,
+    mark_known: Option<bool>,
 }
 
 async fn add_vocab_from_bank(
@@ -3216,18 +3259,20 @@ async fn add_vocab_from_bank(
         .unwrap_or("")
         .to_string();
 
-    let target_status = match body.status.as_deref() {
-        Some("mastered") => "mastered",
-        _ => "learning",
+    let target_status = if body.mark_known.unwrap_or(false) || body.status.as_deref() == Some("mastered") {
+        "mastered"
+    } else {
+        "learning"
     };
     let next_review: Option<String> = if target_status == "mastered" {
         None
     } else {
         Some(chrono::Utc::now().to_rfc3339())
     };
+    let interval_days: f64 = if target_status == "mastered" { 30.0 } else { 0.0 };
     db.execute(
-        "INSERT INTO vocab_items (user_id, word, phonetic, part_of_speech, meaning, vi_meaning, example_sentence, status, next_review, source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'word_bank')
+        "INSERT INTO vocab_items (user_id, word, phonetic, part_of_speech, meaning, vi_meaning, example_sentence, status, interval_days, next_review, source)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'word_bank')
          ON CONFLICT(user_id, word) DO UPDATE SET
            phonetic = CASE WHEN excluded.phonetic != '' THEN excluded.phonetic ELSE vocab_items.phonetic END,
            part_of_speech = CASE WHEN excluded.part_of_speech != '' THEN excluded.part_of_speech ELSE vocab_items.part_of_speech END,
@@ -3235,8 +3280,9 @@ async fn add_vocab_from_bank(
            vi_meaning = CASE WHEN excluded.vi_meaning != '' THEN excluded.vi_meaning ELSE vocab_items.vi_meaning END,
            example_sentence = CASE WHEN excluded.example_sentence != '' THEN excluded.example_sentence ELSE vocab_items.example_sentence END,
            status = CASE WHEN excluded.status = 'mastered' THEN 'mastered' WHEN vocab_items.status = 'new' THEN 'learning' ELSE vocab_items.status END,
+           interval_days = CASE WHEN excluded.status = 'mastered' THEN MAX(vocab_items.interval_days, 30.0) ELSE vocab_items.interval_days END,
            next_review = CASE WHEN excluded.status = 'mastered' THEN NULL ELSE COALESCE(vocab_items.next_review, excluded.next_review) END",
-        params![user.id, word, phonetic, pos, meaning, vi_meaning, example, target_status, next_review],
+        params![user.id, word, phonetic, pos, meaning, vi_meaning, example, target_status, interval_days, next_review],
     )
     .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 

@@ -374,7 +374,14 @@ export function Review({ onVocabChanged }: ReviewProps) {
             Thẻ {idx + 1} / {items.length} •{' '}
             <span className="text-indigo-600 dark:text-indigo-400">Nghe & Gõ từ</span>
           </span>
-          <span className="font-mono">Hộp {boxLevel}/5</span>
+          <span className="font-mono flex items-center gap-1.5">
+            {current.cefr_level && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                {current.cefr_level}
+              </span>
+            )}
+            <span>Hộp {boxLevel}/5</span>
+          </span>
         </div>
         <div className="flex gap-1">
           {items.map((it, i) => (

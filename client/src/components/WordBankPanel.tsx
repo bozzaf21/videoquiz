@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Layers, Loader2, RefreshCw, Search, Sparkles } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Layers, Loader2, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { api, type DeepLookupEntry, type WordBankItem, type WordBankTierStats } from '../lib/api';
+import { placementApi } from '../lib/placementApi';
 import { DeepWordCard, normalizeDeepEntry } from './DeepWordCard';
 
 const TIERS = [
-  { key: 'core_3000' as const, label: '3.000 từ thông dụng', levels: ['ALL', 'A1', 'A2', 'B1', 'B2'] },
-  { key: 'advanced_2000' as const, label: '2.000 từ nâng cao', levels: ['ALL', 'B2', 'C1'] },
+  { key: 'core_3000' as const, label: '3.000 từ thông dụng', levels: ['RECOMMENDED', 'ALL', 'A1', 'A2', 'B1', 'B2'] },
+  { key: 'advanced_2000' as const, label: '2.000 từ nâng cao', levels: ['RECOMMENDED', 'ALL', 'B2', 'C1'] },
 ];
+
+const NEXT_CEFR: Record<string, string> = {
+  A1: 'A2',
+  A2: 'B1',
+  B1: 'B2',
+  B2: 'C1',
+  C1: 'C2',
+};
 
 const BANK_STATUS: Array<{ key: 'all' | 'unlearned' | 'learning' | 'mastered'; label: string }> = [
   { key: 'all', label: 'Tất cả' },
@@ -27,7 +36,8 @@ interface WordBankPanelProps {
 
 export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
   const [tier, setTier] = useState<'core_3000' | 'advanced_2000'>('core_3000');
-  const [level, setLevel] = useState('ALL');
+  const [level, setLevel] = useState('RECOMMENDED');
+  const [userCefr, setUserCefr] = useState<string | null>(null);
   const [status, setStatus] = useState<'all' | 'unlearned' | 'learning' | 'mastered'>('all');
   const [showList, setShowList] = useState(false);
   const [search, setSearch] = useState('');
@@ -68,6 +78,12 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
 
   useEffect(() => {
     loadStats();
+    placementApi
+      .getStatus()
+      .then((s) => {
+        if (s.anchor_cefr) setUserCefr(s.anchor_cefr);
+      })
+      .catch(() => {});
   }, [loadStats]);
 
   useEffect(() => {
@@ -146,7 +162,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
 
   const saveWordStatus = useCallback(
     async (word: string, nextStatus: 'learning' | 'mastered') => {
-      await api.addVocabFromBank(word, nextStatus);
+      await api.addVocabFromBank(word, nextStatus, nextStatus === 'mastered');
       const wLower = word.toLowerCase();
       setSessionWords((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: nextStatus } : x)));
       setItems((prev) => prev.map((x) => (x.word.toLowerCase() === wLower ? { ...x, status: nextStatus } : x)));
@@ -337,7 +353,7 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
               type="button"
               onClick={() => {
                 setTier(t.key);
-                setLevel('ALL');
+                setLevel('RECOMMENDED');
               }}
               className={`text-left rounded-2xl border p-4 space-y-2 transition-colors ${
                 active
@@ -376,7 +392,13 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                   : 'bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300'
               }`}
             >
-              {lv === 'ALL' ? 'Mọi cấp' : lv}
+              {lv === 'RECOMMENDED'
+                ? userCefr
+                  ? `Đề xuất · ${userCefr}${NEXT_CEFR[userCefr] ? ` → ${NEXT_CEFR[userCefr]}` : ''}`
+                  : 'Đề xuất (CEFR)'
+                : lv === 'ALL'
+                  ? 'Mọi cấp'
+                  : lv}
             </button>
           ))}
           <span className="w-px h-4 bg-neutral-200 dark:bg-neutral-800 mx-1" />
@@ -488,9 +510,25 @@ export function WordBankPanel({ onVocabChanged }: WordBankPanelProps) {
                     </div>
                     {w.pos && <p className="text-[11px] text-neutral-400 truncate mt-0.5">{w.pos}</p>}
                   </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${b.cls}`}>
-                    {b.label}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {w.status === 'unlearned' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void saveWordStatus(w.word, 'mastered').catch(() => {});
+                        }}
+                        title="Đánh dấu đã biết (không trừ hạn mức hôm nay)"
+                        className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60"
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>Đã biết</span>
+                      </button>
+                    )}
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${b.cls}`}>
+                      {b.label}
+                    </span>
+                  </div>
                 </button>
               );
             })}
