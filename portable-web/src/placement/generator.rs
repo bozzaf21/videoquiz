@@ -127,6 +127,7 @@ pub fn count_unused_questions(
     conn.query_row(
         "SELECT COUNT(*) FROM placement_questions q
          WHERE q.skill = ?1 AND q.cefr_level = ?2
+           AND (q.skill != 'listening' OR (q.audio_path IS NOT NULL AND TRIM(q.audio_path) != ''))
            AND NOT EXISTS (
                SELECT 1 FROM placement_answers a
                WHERE a.user_id = ?3 AND a.question_id = q.id
@@ -152,6 +153,7 @@ pub fn fetch_unused_question(
         "SELECT q.id, q.skill, q.question_type, q.cefr_level, q.prompt_text, q.payload_json, q.audio_path
          FROM placement_questions q
          WHERE q.skill = ?1 AND q.cefr_level = ?2
+           AND (q.skill != 'listening' OR (q.audio_path IS NOT NULL AND TRIM(q.audio_path) != ''))
            AND NOT EXISTS (
                SELECT 1 FROM placement_answers a
                WHERE a.user_id = ?3 AND a.question_id = q.id
@@ -167,9 +169,19 @@ pub fn fetch_unused_question(
         }
         let rows = stmt.query_map(params![skill.as_str(), lvl, user_id], row_to_question)?;
         for row in rows.flatten().flatten() {
-            if !excluded.contains(&row.id) {
-                return Ok(Some(row));
+            if excluded.contains(&row.id) {
+                continue;
             }
+            if row.skill == Skill::Listening
+                && !row
+                    .audio_path
+                    .as_deref()
+                    .map(|p| std::path::Path::new(p).exists())
+                    .unwrap_or(false)
+            {
+                continue;
+            }
+            return Ok(Some(row));
         }
     }
     Ok(None)
