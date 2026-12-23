@@ -183,6 +183,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing) return;
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === 'INPUT' ||
@@ -201,24 +202,24 @@ export function Watch({ onVocabChanged }: WatchProps) {
 
       const lowerKey = e.key.toLowerCase();
 
-      if (e.altKey && lowerKey === 'a') {
+      if ((e.altKey && (lowerKey === 'a' || e.key === 'ArrowLeft')) || (e.ctrlKey && e.key === 'ArrowLeft')) {
         e.preventDefault();
         if (idx > 0) go(idx - 1);
         return;
       }
 
-      if (e.altKey && lowerKey === 'd') {
+      if ((e.altKey && (lowerKey === 'd' || e.key === 'ArrowRight')) || (e.ctrlKey && e.key === 'ArrowRight')) {
         e.preventDefault();
         if (idx < segs.length - 1) go(idx + 1);
         return;
       }
 
-      if (isTyping || e.ctrlKey || e.metaKey) return;
+      if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
 
-      if (lowerKey === 'a') {
+      if (lowerKey === 'a' || e.key === 'ArrowLeft') {
         e.preventDefault();
         if (idx > 0) go(idx - 1);
-      } else if (lowerKey === 'd') {
+      } else if (lowerKey === 'd' || e.key === 'ArrowRight') {
         e.preventDefault();
         if (idx < segs.length - 1) go(idx + 1);
       } else if (e.code === 'Space' || lowerKey === 'r') {
@@ -347,7 +348,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={() => playSegmentAt(Math.max(0, activeIdx - 1))}
                 disabled={activeIdx === 0}
                 aria-label="Câu trước"
-                title="Câu trước (A hoặc Alt+A)"
+                title="Câu trước (A / ← hoặc Alt+A)"
                 className="p-1.5 sm:p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipBack className="w-4 h-4" />
@@ -374,7 +375,7 @@ export function Watch({ onVocabChanged }: WatchProps) {
                 onClick={() => playSegmentAt(Math.min(segments.length - 1, activeIdx + 1))}
                 disabled={activeIdx >= segments.length - 1}
                 aria-label="Câu tiếp theo"
-                title="Câu sau (D hoặc Alt+D)"
+                title="Câu sau (D / → hoặc Alt+D)"
                 className="p-1.5 sm:p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 transition-colors"
               >
                 <SkipForward className="w-4 h-4" />

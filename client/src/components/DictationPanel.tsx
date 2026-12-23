@@ -82,11 +82,6 @@ export function DictationPanel({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.ctrlKey && e.code === 'Space') {
-      e.preventDefault();
-      onReplay();
-      return;
-    }
     if (e.key === 'Tab') {
       e.preventDefault();
       handleHint();
@@ -106,7 +101,7 @@ export function DictationPanel({
     <div className="space-y-4">
       <div className="flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
         <span>Nghe và gõ lại chính xác câu #{segment.idx + 1}</span>
-        <span className="hidden sm:inline font-mono">Ctrl+Space: nghe lại • Tab: gợi ý</span>
+        <span className="hidden sm:inline font-mono">Ctrl+Space: nghe lại • Alt+A/D: chuyển câu • Tab: gợi ý</span>
       </div>
 
       <textarea
