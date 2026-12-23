@@ -1668,6 +1668,109 @@ async fn lookup_deep_term(state: &SharedState, api_key: &str, term: &str) -> Res
     fetch_and_cache_deep(state, api_key, term, &cache_key).await
 }
 
+pub fn spawn_vocab_backfill(state: SharedState) {
+    tokio::spawn(async move {
+        let mut skipped = std::collections::HashSet::<(String, String)>::new();
+        let mut current_utc_day = chrono::Utc::now().date_naive();
+
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        loop {
+            let now_utc = chrono::Utc::now();
+            if now_utc.date_naive() != current_utc_day {
+                current_utc_day = now_utc.date_naive();
+                skipped.clear();
+            }
+
+            // Run only in the pre-reset window (21:00–23:59 UTC = 04:00–06:59 Vietnam time)
+            // so leftover daily Groq quota is used without competing with daytime learning.
+            let hour = chrono::Timelike::hour(&now_utc);
+            if hour < 21 {
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                continue;
+            }
+
+            let next_job: Option<(String, String, String)> = {
+                let Ok(db) = state.db.lock() else {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    continue;
+                };
+                let mut stmt = match db.prepare(
+                    "SELECT v.user_id, v.word, u.api_key
+                     FROM vocab_items v
+                     JOIN users u ON u.id = v.user_id
+                     WHERE v.vi_meaning = '' AND v.meaning = '' AND TRIM(u.api_key) != ''
+                     ORDER BY v.id DESC
+                     LIMIT 25",
+                ) {
+                    Ok(s) => s,
+                    Err(_) => {
+                        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+                        continue;
+                    }
+                };
+                stmt.query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+                })
+                .ok()
+                .and_then(|rows| {
+                    rows.filter_map(Result::ok)
+                        .find(|(uid, w, _)| !skipped.contains(&(uid.clone(), w.clone())))
+                })
+            };
+
+            let Some((user_id, word, api_key)) = next_job else {
+                tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+                continue;
+            };
+
+            match lookup_deep_term(&state, &api_key, &word.to_lowercase()).await {
+                Ok((_, parsed)) => {
+                    let phonetic = parsed.get("ipa").and_then(|v| v.as_str()).unwrap_or("");
+                    let pos = parsed.get("pos").and_then(|v| v.as_str()).unwrap_or("");
+                    let meaning = parsed.get("definition").and_then(|v| v.as_str()).unwrap_or("");
+                    let vi_meaning = parsed.get("meaning").and_then(|v| v.as_str()).unwrap_or("");
+                    let example = parsed
+                        .get("samples")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| arr.first())
+                        .and_then(|s| s.get("sentence"))
+                        .and_then(|v| v.as_str())
+                        .or_else(|| {
+                            parsed.get("usage").and_then(|v| v.as_array()).and_then(|arr| {
+                                arr.iter().find_map(|u| {
+                                    u.get("sentence")
+                                        .and_then(|s| s.as_str())
+                                        .filter(|s| !s.is_empty())
+                                })
+                            })
+                        })
+                        .unwrap_or("");
+
+                    if meaning.is_empty() && vi_meaning.is_empty() {
+                        skipped.insert((user_id, word));
+                    } else if let Ok(db) = state.db.lock() {
+                        let _ = db.execute(
+                            "UPDATE vocab_items
+                             SET phonetic = CASE WHEN ?1 != '' THEN ?1 ELSE phonetic END,
+                                 part_of_speech = CASE WHEN ?2 != '' THEN ?2 ELSE part_of_speech END,
+                                 meaning = CASE WHEN ?3 != '' THEN ?3 ELSE meaning END,
+                                 vi_meaning = CASE WHEN ?4 != '' THEN ?4 ELSE vi_meaning END,
+                                 example_sentence = CASE WHEN ?5 != '' THEN ?5 ELSE example_sentence END
+                             WHERE user_id = ?6 AND word = ?7",
+                            params![phonetic, pos, meaning, vi_meaning, example, user_id, word],
+                        );
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                }
+                Err(_) => {
+                    skipped.insert((user_id, word));
+                    tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+                }
+            }
+        }
+    });
+}
+
 async fn deep_lookup(
     State(state): State<SharedState>,
     headers: HeaderMap,

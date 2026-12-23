@@ -99,6 +99,7 @@ async fn main() {
         });
     }
 
+    routes::spawn_vocab_backfill(state.clone());
     let app = routes::router(state);
     axum::serve(listener, app).await.expect("Loi server HTTP");
 }
