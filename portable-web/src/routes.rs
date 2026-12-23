@@ -3307,8 +3307,16 @@ async fn add_vocab_from_bank(
     let db = state.db.lock().map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "DB lock"))?;
     let cache_payload: Option<String> = db
         .query_row(
-            "SELECT payload FROM lookup_cache WHERE word = ?1",
-            params![format!("deep:v1:{}", word)],
+            "SELECT payload FROM lookup_cache
+             WHERE word = ?1 OR word = ?2 OR (word >= ?3 AND word < ?4)
+             ORDER BY CASE WHEN word = ?1 THEN 0 WHEN word = ?2 THEN 1 ELSE 2 END
+             LIMIT 1",
+            params![
+                format!("deep:v1:{}", word),
+                format!("dict:v2:{}", word),
+                format!("gemini:v6:{}::", word),
+                format!("gemini:v6:{}:;", word),
+            ],
             |r| r.get(0),
         )
         .optional()
@@ -3325,21 +3333,52 @@ async fn add_vocab_from_bank(
         .and_then(|s| serde_json::from_str::<Value>(s).ok())
         .unwrap_or(Value::Null);
 
-    let phonetic = parsed.get("ipa").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let phonetic = parsed
+        .get("ipa")
+        .or_else(|| parsed.get("phonetic"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let pos = parsed
         .get("pos")
+        .or_else(|| parsed.get("partOfSpeech"))
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .unwrap_or(&wb_pos)
         .to_string();
-    let meaning = parsed.get("definition").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let vi_meaning = parsed.get("meaning").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let meaning = parsed
+        .get("definition")
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            parsed
+                .get("definitions")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|d| d.get("definition"))
+                .and_then(|v| v.as_str())
+        })
+        .unwrap_or("")
+        .to_string();
+    let vi_meaning = parsed
+        .get("meaning")
+        .or_else(|| parsed.get("viMeaning"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let example = parsed
         .get("samples")
         .and_then(|v| v.as_array())
         .and_then(|arr| arr.first())
         .and_then(|s| s.get("sentence"))
         .and_then(|v| v.as_str())
+        .or_else(|| {
+            parsed
+                .get("definitions")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|d| d.get("example"))
+                .and_then(|v| v.as_str())
+        })
         .or_else(|| {
             parsed
                 .get("usage")

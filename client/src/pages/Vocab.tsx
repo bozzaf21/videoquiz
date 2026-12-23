@@ -54,6 +54,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | VocabItem['status']>('all');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [fillingId, setFillingId] = useState<number | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -129,6 +130,28 @@ export function Vocab({ onVocabChanged }: VocabProps) {
     setTotal((prev) => Math.max(0, prev - 1));
     await api.deleteVocab(id);
     onVocabChanged();
+  };
+
+  const handleFillMeaning = async (item: VocabItem) => {
+    if (fillingId !== null) return;
+    setFillingId(item.id);
+    try {
+      const data = await api.lookupWord(item.word);
+      const saved = await api.saveVocab({
+        word: item.word,
+        phonetic: data.phonetic || '',
+        part_of_speech: data.partOfSpeech || '',
+        meaning: data.definitions[0]?.definition || '',
+        vi_meaning: data.viMeaning || '',
+        audio_url: data.audioUrl || '',
+        example_sentence: data.definitions[0]?.example || '',
+      });
+      setItems((prev) => prev.map((x) => (x.id === item.id ? saved.item : x)));
+    } catch {
+      // ignore lookup errors
+    } finally {
+      setFillingId(null);
+    }
   };
 
   return (
@@ -280,6 +303,17 @@ export function Vocab({ onVocabChanged }: VocabProps) {
                     <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed text-pretty">
                       {item.meaning}
                     </p>
+                  )}
+                  {!item.vi_meaning && !item.meaning && (
+                    <button
+                      type="button"
+                      onClick={() => void handleFillMeaning(item)}
+                      disabled={fillingId === item.id}
+                      className="inline-flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400 hover:text-indigo-500 dark:hover:text-indigo-400 disabled:opacity-60 transition-colors"
+                    >
+                      {fillingId === item.id && <Loader2 className="w-3 h-3 animate-spin" />}
+                      <span>{fillingId === item.id ? 'Đang lấy nghĩa...' : 'Chưa có nghĩa · Tải nghĩa'}</span>
+                    </button>
                   )}
                 </div>
 
