@@ -6,7 +6,7 @@ import { placementApi, type PlacementMode, type PlacementStatus } from '../lib/p
 const TRIGGER_COPY: Record<PlacementMode, { title: string; desc: string; cta: string }> = {
   baseline: {
     title: 'Đo trình độ CEFR ban đầu',
-    desc: 'Chỉ 12–20 câu thích ứng để xác định chính xác mức A1–C2 cho 4 kỹ năng.',
+    desc: 'Chỉ 16–28 câu thích ứng để xác định chính xác mức A1–C2 cho 4 kỹ năng.',
     cta: 'Làm bài ngay',
   },
   mini: {

@@ -168,14 +168,14 @@ impl TestMode {
     pub fn min_questions(self) -> usize {
         match self {
             Self::Mini => 8,
-            Self::Baseline | Self::Full => 12,
+            Self::Baseline | Self::Full => 16,
         }
     }
 
     pub fn max_questions(self) -> usize {
         match self {
             Self::Mini => 10,
-            Self::Baseline | Self::Full => 20,
+            Self::Baseline | Self::Full => 28,
         }
     }
 }

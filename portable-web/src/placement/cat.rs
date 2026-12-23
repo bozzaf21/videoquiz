@@ -112,29 +112,32 @@ pub fn cefr_from_theta(theta: f64) -> CefrLevel {
     CefrLevel::from_theta(theta)
 }
 
-/// Blueprint skill selection using 0-based index of the question being asked.
+/// Blueprint skill selection using round-robin interleaving so all 4 skills
+/// are measured evenly as CAT converges, then reinforcing the weakest skill.
 pub fn select_next_skill(mode: TestMode, question_index_0based: usize, weakest_skill: Skill) -> Skill {
+    const CYCLE: [Skill; 4] = [Skill::Vocab, Skill::Grammar, Skill::Listening, Skill::Reading];
     match mode {
-        TestMode::Baseline | TestMode::Full => match question_index_0based {
-            0..=3 => Skill::Vocab,
-            4..=9 => Skill::Grammar,
-            10..=13 => Skill::Listening,
-            14..=17 => Skill::Reading,
-            _ => weakest_skill,
-        },
-        TestMode::Mini => match question_index_0based {
-            0..=2 => Skill::Vocab,
-            3..=5 => Skill::Grammar,
-            6..=7 => Skill::Listening,
-            _ => Skill::Reading,
-        },
+        TestMode::Baseline | TestMode::Full => {
+            if question_index_0based < 24 {
+                CYCLE[question_index_0based % 4]
+            } else {
+                weakest_skill
+            }
+        }
+        TestMode::Mini => {
+            if question_index_0based < 8 {
+                CYCLE[question_index_0based % 4]
+            } else {
+                weakest_skill
+            }
+        }
     }
 }
 
 pub fn should_stop(mode: TestMode, answered_count: usize, sigma: f64) -> bool {
     match mode {
         TestMode::Baseline | TestMode::Full => {
-            answered_count >= 20 || (answered_count >= 12 && sigma < 0.35)
+            answered_count >= 28 || (answered_count >= 16 && sigma < 0.35)
         }
         TestMode::Mini => answered_count >= 10 || (answered_count >= 8 && sigma < 0.32),
     }
@@ -222,20 +225,23 @@ mod tests {
     #[test]
     fn test_blueprint_and_early_stop() {
         assert_eq!(select_next_skill(TestMode::Baseline, 0, Skill::Reading), Skill::Vocab);
-        assert_eq!(select_next_skill(TestMode::Baseline, 4, Skill::Reading), Skill::Grammar);
-        assert_eq!(select_next_skill(TestMode::Baseline, 10, Skill::Reading), Skill::Listening);
-        assert_eq!(select_next_skill(TestMode::Baseline, 14, Skill::Reading), Skill::Reading);
-        assert_eq!(select_next_skill(TestMode::Full, 18, Skill::Grammar), Skill::Grammar);
+        assert_eq!(select_next_skill(TestMode::Baseline, 1, Skill::Reading), Skill::Grammar);
+        assert_eq!(select_next_skill(TestMode::Baseline, 2, Skill::Reading), Skill::Listening);
+        assert_eq!(select_next_skill(TestMode::Baseline, 3, Skill::Reading), Skill::Reading);
+        assert_eq!(select_next_skill(TestMode::Baseline, 4, Skill::Reading), Skill::Vocab);
+        assert_eq!(select_next_skill(TestMode::Full, 24, Skill::Grammar), Skill::Grammar);
+        assert_eq!(select_next_skill(TestMode::Full, 27, Skill::Listening), Skill::Listening);
 
         assert_eq!(select_next_skill(TestMode::Mini, 0, Skill::Vocab), Skill::Vocab);
-        assert_eq!(select_next_skill(TestMode::Mini, 3, Skill::Vocab), Skill::Grammar);
-        assert_eq!(select_next_skill(TestMode::Mini, 6, Skill::Vocab), Skill::Listening);
-        assert_eq!(select_next_skill(TestMode::Mini, 8, Skill::Vocab), Skill::Reading);
+        assert_eq!(select_next_skill(TestMode::Mini, 1, Skill::Vocab), Skill::Grammar);
+        assert_eq!(select_next_skill(TestMode::Mini, 2, Skill::Vocab), Skill::Listening);
+        assert_eq!(select_next_skill(TestMode::Mini, 3, Skill::Vocab), Skill::Reading);
+        assert_eq!(select_next_skill(TestMode::Mini, 8, Skill::Reading), Skill::Reading);
 
-        assert!(!should_stop(TestMode::Baseline, 11, 0.20));
-        assert!(should_stop(TestMode::Baseline, 12, 0.34));
-        assert!(!should_stop(TestMode::Baseline, 12, 0.35));
-        assert!(should_stop(TestMode::Baseline, 20, 1.0));
+        assert!(!should_stop(TestMode::Baseline, 15, 0.20));
+        assert!(should_stop(TestMode::Baseline, 16, 0.34));
+        assert!(!should_stop(TestMode::Baseline, 16, 0.35));
+        assert!(should_stop(TestMode::Baseline, 28, 1.0));
 
         assert!(!should_stop(TestMode::Mini, 7, 0.20));
         assert!(should_stop(TestMode::Mini, 8, 0.31));
