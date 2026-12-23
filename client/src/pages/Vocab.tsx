@@ -226,7 +226,7 @@ export function Vocab({ onVocabChanged }: VocabProps) {
         </div>
       ) : (
         <div className="space-y-4">
-        <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+        <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 items-start transition-opacity ${loading ? 'opacity-60' : ''}`}>
           {items.map((item) => {
             const st = STATUS_LABELS[item.status];
             return (
